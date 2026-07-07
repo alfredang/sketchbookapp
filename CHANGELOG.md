@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.5.1]
+- Fixed the canvas not resizing when the iPad side panel or pages sidebar is expanded or collapsed: artwork stayed at the old zoom, rendered oversized and clipped under the panel, and the page-flip pull gesture stopped working. The page now re-fits to the visible area (an active pinch-zoom is preserved).
+
 ## [1.5]
 - Major stability fix: all layers now zoom and pan together — strokes always land exactly where you draw them, on every layer, at every zoom level.
 - One persistent drawing canvas across layer and page switches: switching layers no longer resets the zoom or drops in-flight strokes onto the wrong layer.

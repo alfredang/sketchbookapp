@@ -16,6 +16,18 @@ final class CanvasHandle: ObservableObject {
     }
 }
 
+/// `PKCanvasView` that reports layout passes, so zoom can re-fit when the
+/// on-screen area changes AFTER `updateUIView` ran (side panel / pages sidebar
+/// expand-collapse, rotation) — SwiftUI applies the new frame in a later
+/// layout pass, which `updateUIView` alone never sees.
+final class FittingCanvasView: PKCanvasView {
+    var onLayout: (() -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+}
+
 /// SwiftUI wrapper around `PKCanvasView` for the active layer.
 ///
 /// - Apple Pencil + palm rejection are handled by PencilKit; `pencilOnly`
@@ -53,9 +65,13 @@ struct CanvasView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = PKCanvasView()
+        let canvas = FittingCanvasView()
         canvas.delegate = context.coordinator
         handle?.canvas = canvas
+        canvas.onLayout = { [weak canvas, weak coordinator = context.coordinator] in
+            guard let canvas, let coordinator else { return }
+            coordinator.refitIfNeeded(canvas)
+        }
 
         let pencil = UIPencilInteraction()
         pencil.delegate = context.coordinator
@@ -122,23 +138,7 @@ struct CanvasView: UIViewRepresentable {
             coord.lastContentSize = canvasSize
             coord.didInitialZoom = false
         }
-        let bounds = canvas.bounds.size
-        if bounds.width > 0, bounds.height > 0 {
-            let fit = min(bounds.width / canvasSize.width, bounds.height / canvasSize.height)
-            if fit > 0, fit.isFinite {
-                // Pinch-to-zoom is handled by PencilKit's own scroll-view zoom
-                // (1×–5× of the fit scale). `fit` is the zoomed-out baseline.
-                canvas.minimumZoomScale = fit
-                canvas.maximumZoomScale = fit * 5
-                // Snap to fit only on first layout / when the user is zoomed out
-                // past the new baseline; never fight an active user zoom.
-                if !coord.didInitialZoom || canvas.zoomScale < fit {
-                    canvas.zoomScale = fit
-                    coord.didInitialZoom = true
-                    coord.reportViewport(canvas)
-                }
-            }
-        }
+        coord.refitIfNeeded(canvas)
     }
 
     private func applyConfig(_ canvas: PKCanvasView) {
@@ -159,6 +159,10 @@ struct CanvasView: UIViewRepresentable {
         var didInitialZoom = false
         /// Last canvasSize pushed to `contentSize` (see updateUIView).
         var lastContentSize: CGSize = .zero
+        /// The fit (zoomed-out baseline) scale from the last layout, used to
+        /// tell "the user was at fit" from "the user pinch-zoomed in" when the
+        /// on-screen area resizes.
+        var lastFit: CGFloat = 0
         /// True between tool-down and tool-up. While true, `updateUIView` must not
         /// reassign `canvas.drawing`, or the active stroke is cancelled.
         var isDrawing = false
@@ -215,6 +219,49 @@ struct CanvasView: UIViewRepresentable {
         func pencilInteraction(_ interaction: UIPencilInteraction,
                                didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
             if squeeze.phase == .ended { parent.onPencilAction?() }
+        }
+
+        // MARK: Fit-to-bounds zoom
+
+        /// Keep the zoom range (and, when appropriate, the zoom itself) in step
+        /// with the on-screen bounds. Called from `updateUIView` AND from every
+        /// layout pass: when the side panel / pages sidebar expands or collapses
+        /// the new frame lands in a layout pass after `updateUIView` already ran,
+        /// so bounds-driven re-fitting must hook layout too. Cheap when nothing
+        /// changed.
+        func refitIfNeeded(_ canvas: PKCanvasView) {
+            // Never adjust zoom under a live stroke; the stroke-end commit
+            // triggers an update that re-runs this with settled bounds.
+            guard !isDrawing else { return }
+            let bounds = canvas.bounds.size
+            let cs = parent.canvasSize
+            guard bounds.width > 0, bounds.height > 0, cs.width > 0, cs.height > 0 else { return }
+            let fit = min(bounds.width / cs.width, bounds.height / cs.height)
+            guard fit > 0, fit.isFinite else { return }
+
+            let wasAtFit = lastFit > 0 && canvas.zoomScale <= lastFit * 1.02
+            let fitChanged = abs(fit - lastFit) > 0.0001
+
+            // Pinch-to-zoom is handled by PencilKit's own scroll-view zoom
+            // (1×–5× of the fit scale). `fit` is the zoomed-out baseline.
+            canvas.minimumZoomScale = fit
+            canvas.maximumZoomScale = fit * 5
+            lastFit = fit
+
+            if !didInitialZoom || (fitChanged && wasAtFit) || canvas.zoomScale < fit {
+                // First layout, or the visible area resized while the user sat
+                // at the fit scale (panel expand/collapse, rotation): follow the
+                // new fit. Shrinking must re-fit too — previously only growth
+                // did, so expanding the side panel left the canvas "zoomed in"
+                // at the old scale, clipping the artwork and disabling the
+                // pull-to-flip page gesture. A genuine pinch-zoom (zoomScale
+                // well above the old fit) is never fought, only re-reported.
+                canvas.zoomScale = fit
+                didInitialZoom = true
+                reportViewport(canvas)
+            } else if fitChanged {
+                reportViewport(canvas)
+            }
         }
 
         // MARK: Viewport reporting (zoom + scroll → SwiftUI layer images)
