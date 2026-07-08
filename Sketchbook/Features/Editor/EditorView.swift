@@ -558,6 +558,19 @@ struct EditorView: View {
                                height: min(vm.eraseWidth * 0.4, 36) + 6)
                         .frame(width: 44, height: 44)
                 }
+                Divider()
+                Button(role: .destructive) {
+                    showWidth = false
+                    vm.clearCurrentPage()
+                } label: {
+                    Label("Clear Current Page", systemImage: "eraser")
+                }
+                Button(role: .destructive) {
+                    showWidth = false
+                    confirm = .clearAll
+                } label: {
+                    Label("Clear All Pages", systemImage: "eraser.line.dashed")
+                }
             } else {
                 Text("Brush Size: \(Int(vm.width))").font(.subheadline)
                 Slider(value: $vm.width, in: 1...60)

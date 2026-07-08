@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.6]
+- Fixed the View in AR preview jumping and swimming as you moved the device: the floating sketch now stays rock-steady in front of the camera until you tap a surface to place it.
+- Added quick page-clearing to the eraser: tap the eraser again to Clear Current Page or Clear All Pages (clearing every page asks for confirmation first). Both are undoable.
+
 ## [1.5.1]
 - Fixed the canvas not resizing when the iPad side panel or pages sidebar is expanded or collapsed: artwork stayed at the old zoom, rendered oversized and clipped under the panel, and the page-flip pull gesture stopped working. The page now re-fits to the visible area (an active pinch-zoom is preserved).
 
