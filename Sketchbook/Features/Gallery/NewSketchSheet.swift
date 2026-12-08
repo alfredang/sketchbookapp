@@ -43,6 +43,9 @@ struct NewSketchSheet: View {
                         ForEach(TemplateKind.allCases) { kind in
                             TemplateChip(kind: kind, isSelected: template == kind)
                                 .onTapGesture { template = kind }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(template == kind ? [.isButton, .isSelected] : .isButton)
+                                .accessibilityIdentifier("template-\(kind.rawValue)")
                         }
                     }
                 }

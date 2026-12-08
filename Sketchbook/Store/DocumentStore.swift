@@ -62,6 +62,14 @@ final class DocumentStore: ObservableObject {
             for s in SampleArt.makeSamples() { loaded.append(save(s)) }
             loaded.sort { $0.modifiedAt > $1.modifiedAt }
         }
+        // One-time starter artwork: the layered "Moonlit Night" sketch
+        // (skipped under UI tests, which expect a predictable gallery).
+        let seedKey = "seededMoonlitNight.v1"
+        let isUITest = ProcessInfo.processInfo.environment["UITEST_DISABLE_ORIENTATION_LOCK"] != nil
+        if !UserDefaults.standard.bool(forKey: seedKey) && !isUITest {
+            UserDefaults.standard.set(true, forKey: seedKey)
+            loaded.insert(save(NightScene.makeDocument()), at: 0)
+        }
         self.documents = loaded
     }
 

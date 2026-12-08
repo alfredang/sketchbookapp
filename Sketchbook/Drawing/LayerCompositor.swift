@@ -41,14 +41,67 @@ enum LayerCompositor {
                     TemplateRenderer.render(document.template, size: size,
                                             backgroundColor: .clear).draw(in: rect)
                 }
-                for layer in document.layers where layer.isVisible {
+                let layers = document.layers
+                for (i, layer) in layers.enumerated() where layer.isVisible {
                     if layer.isReference && !includeReference { continue }
-                    layer.image?.draw(in: rect, blendMode: .normal, alpha: layer.opacity)
-                    layer.drawing.image(from: rect, scale: scale)
-                        .draw(in: rect, blendMode: .normal, alpha: layer.opacity)
+                    var img = renderLayerRaw(layer, size: size, scale: scale)
+                    if layer.isClipped == true, let base = clipBase(layers, i) {
+                        img = clip(img, to: renderLayerRaw(layers[base], size: size, scale: scale), size: size, scale: scale)
+                    }
+                    img.draw(in: rect, blendMode: layer.blend.cgBlendMode, alpha: layer.opacity)
                 }
             }
         }
+    }
+
+    /// Layer pixels (image + strokes) without the light-mode wrapper — callers
+    /// must already be inside `renderInLightMode`.
+    private static func renderLayerRaw(_ layer: Layer, size: CGSize, scale: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            layer.image?.draw(in: rect)
+            layer.drawing.image(from: rect, scale: scale).draw(in: rect)
+        }
+    }
+
+    /// Nearest non-clipped layer below `index`.
+    static func clipBase(_ layers: [Layer], _ index: Int) -> Int? {
+        var i = index - 1
+        while i >= 0 {
+            if layers[i].isClipped != true { return layers[i].isVisible ? i : nil }
+            i -= 1
+        }
+        return nil
+    }
+
+    /// Keep `image` only where `mask` has paint (destination-in).
+    static func clip(_ image: UIImage, to mask: UIImage, size: CGSize, scale: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            image.draw(in: rect)
+            mask.draw(in: rect, blendMode: .destinationIn, alpha: 1)
+        }
+    }
+
+    /// Flatten `upper` onto `lower` (Merge Down) with opacity + blend mode.
+    /// Clipping of `upper` onto `lower` is implicit: when clipped it is
+    /// masked by the lower layer's pixels.
+    static func merge(upper: Layer, lower: Layer, size: CGSize) -> UIImage {
+        renderInLightMode {
+            let base = renderLayerRaw(lower, size: size, scale: 1)
+            var top = renderLayerRaw(upper, size: size, scale: 1)
+            if upper.isClipped == true { top = clip(top, to: base, size: size, scale: 1) }
+            return UIGraphicsImageRenderer(size: size, format: format(scale: 1)).image { _ in
+                let rect = CGRect(origin: .zero, size: size)
+                base.draw(in: rect)   // lower keeps its own opacity property
+                top.draw(in: rect, blendMode: upper.blend.cgBlendMode, alpha: upper.opacity)
+            }
+        }
+    }
+
+    /// Rasterise a bare drawing (brush previews) under light traits.
+    static func renderDrawing(_ drawing: PKDrawing, rect: CGRect, scale: CGFloat) -> UIImage {
+        renderInLightMode { drawing.image(from: rect, scale: scale) }
     }
 
     /// Run a render block under LIGHT traits so PencilKit never hands back
@@ -79,9 +132,10 @@ enum LayerCompositor {
                 UIColor(hex: backgroundHex).setFill()
                 ctx.cgContext.fill(rect)
                 for layer in page.layers where layer.isVisible && !layer.isReference {
-                    layer.image?.draw(in: rect, blendMode: .normal, alpha: layer.opacity)
+                    let mode = layer.blend.cgBlendMode
+                    layer.image?.draw(in: rect, blendMode: mode, alpha: layer.opacity)
                     layer.drawing.image(from: CGRect(origin: .zero, size: canvasSize), scale: ratio)
-                        .draw(in: rect, blendMode: .normal, alpha: layer.opacity)
+                        .draw(in: rect, blendMode: mode, alpha: layer.opacity)
                 }
             }
         }

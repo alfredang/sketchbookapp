@@ -46,6 +46,8 @@ struct EditorView: View {
 
     /// True on iPad / regular width, where the docked side panel is shown.
     private var isRegular: Bool { hSize == .regular }
+    /// Extra side padding on toolbar buttons; none on iPhone so every tool fits.
+    private var toolPad: CGFloat { isRegular ? 10 : 0 }
 
     init(document: SketchDocument) {
         _vm = StateObject(wrappedValue: EditorViewModel(document: document))
@@ -70,6 +72,7 @@ struct EditorView: View {
                 canvasArea
                     .background(Theme.background)
                     .overlay(alignment: .bottom) { pageControl }
+                    .overlay(alignment: .leading) { brushSidebar }
             }
             // iPad: docked, collapsible, tabbed inspector on the right.
             if isRegular {
@@ -116,7 +119,7 @@ struct EditorView: View {
             if mode == .shape || mode == .fill { canvasHandle.resetZoom() }
         }
         .onChange(of: vm.brush) { _, brush in
-            if brush == .stardust { canvasHandle.resetZoom() }
+            if brush.isStamp { canvasHandle.resetZoom() }
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
@@ -270,61 +273,151 @@ struct EditorView: View {
 
     // MARK: - Top toolbar
 
+    /// Procreate-style arrangement: Gallery + actions / adjustments /
+    /// selection / transform on the LEFT, painting tools + layers + colour on
+    /// the RIGHT. Size, opacity and undo/redo live in the left sidebar.
     private var topBar: some View {
-        HStack(spacing: 6) {
-            // Leading — pinned. Always reachable, never clipped.
-            iconButton("chevron.left", label: "Back") {
-                vm.commitPendingShape()   // don't drop a shape mid-adjustment
-                vm.save()
-                dismiss()
-            }
-
-            Divider().frame(height: 28)
-
-            // Primary tools live in a horizontally scrollable strip so the bar
-            // can never overflow / clip controls on narrow iPhone screens.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    brushButton
-                    eraserButton
-
-                    ColorPicker("", selection: $vm.color, supportsOpacity: true)
-                        .labelsHidden()
-                        .frame(width: 32, height: 32)
-                        .frame(minWidth: 44, minHeight: 44)
-
-                    iconButton("lineweight", label: "Brush size") { showWidth.toggle() }
-                        .popover(isPresented: $showWidth) { widthPopover }
-
-                    shapesButton
-                    fillButton
-                    toolButton(.lasso)
-                    iconButton("wand.and.stars", label: "Adjustments") {
-                        openPicker(.adjust) { showAdjustments = true }
+        Group {
+            if isRegular {
+                HStack(spacing: 4) {
+                    backButton
+                    Divider().frame(height: 28)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            leadingTools
+                            Spacer(minLength: 16)
+                            trailingTools
+                        }
+                        toolStrip
                     }
-                    gridMenuButton
-                    transformMenuButton
-                    fingerDrawingButton
                 }
-                .padding(.horizontal, 2)
+            } else {
+                // iPhone: one row is wider than the screen, so use two rows
+                // (selection/adjust tools, then painting tools at full width).
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        backButton
+                        Divider().frame(height: 28)
+                        leadingTools
+                        Spacer(minLength: 0)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 2) {
+                            Spacer(minLength: 0)
+                            trailingTools
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 2) { trailingTools }
+                        }
+                    }
+                }
             }
-
-            Divider().frame(height: 28)
-
-            // Trailing — pinned. Undo/redo + layers + overflow stay reachable.
-            iconButton("arrow.uturn.backward", label: "Undo") { vm.undo() }
-                .disabled(!vm.canUndo)
-            iconButton("arrow.uturn.forward", label: "Redo") { vm.redo() }
-                .disabled(!vm.canRedo)
-            iconButton("square.3.layers.3d", label: "Layers") {
-                openPicker(.layers) { showLayers = true }
-            }
-            overflowMenu
         }
         .font(.title3)
         .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, isRegular ? 12 : 6).padding(.vertical, isRegular ? 6 : 2)
         .background(Theme.surface)
+    }
+
+    /// Fallback single scrolling row when even the split layout does not fit.
+    private var toolStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                leadingTools
+                Divider().frame(height: 28)
+                trailingTools
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private var backButton: some View {
+        Button {
+            vm.commitPendingShape()   // don't drop a shape mid-adjustment
+            vm.save()
+            dismiss()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                if isRegular { Text("Gallery").font(.body.weight(.medium)) }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .help("Gallery")
+        .accessibilityLabel("Back")
+    }
+
+    /// Left cluster: actions, adjustments, selection, transform, guides.
+    @ViewBuilder
+    private var leadingTools: some View {
+        overflowMenu
+        iconButton("wand.and.stars", label: "Adjustments") {
+            openPicker(.adjust) { showAdjustments = true }
+        }
+        toolButton(.lasso)
+        transformMenuButton
+        gridMenuButton
+    }
+
+    /// Right cluster: brush, eraser, shapes, fill, finger toggle, layers, colour.
+    @ViewBuilder
+    private var trailingTools: some View {
+        brushButton
+        eraserButton
+        shapesButton
+        fillButton
+        fingerDrawingButton
+        iconButton("square.3.layers.3d", label: "Layers") {
+            openPicker(.layers) { showLayers = true }
+        }
+        ColorPicker("", selection: $vm.color, supportsOpacity: true)
+            .labelsHidden()
+            .frame(width: 32, height: 32)
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityLabel("Colour")
+    }
+
+    /// Floating left sidebar (Procreate layout): brush size on top, a modify
+    /// square, opacity below, then undo / redo. Size follows the eraser when
+    /// the eraser is the active tool.
+    private var brushSidebar: some View {
+        VStack(spacing: 10) {
+            VerticalSlider(value: vm.toolMode == .erase
+                                ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
+                                : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) }),
+                           range: vm.toolMode == .erase ? 4...120 : 1...60,
+                           label: "Size")
+                .frame(height: isRegular ? 170 : 120)
+            Button { showWidth.toggle() } label: {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .stroke(Theme.ink.opacity(0.6), lineWidth: 1.5)
+                    .frame(width: 18, height: 18)
+                    .frame(width: 36, height: 30)
+            }
+            .accessibilityLabel("Size options")
+            .popover(isPresented: $showWidth) { widthPopover }
+            VerticalSlider(value: $vm.brushOpacity, range: 0.05...1, label: "Opacity")
+                .frame(height: isRegular ? 170 : 120)
+            Divider().frame(width: 26)
+            Button { vm.undo() } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 34)
+            }
+            .disabled(!vm.canUndo)
+            .accessibilityLabel("Undo")
+            Button { vm.redo() } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 36, height: 34)
+            }
+            .disabled(!vm.canRedo)
+            .accessibilityLabel("Redo")
+        }
+        .font(.body)
+        .foregroundStyle(Theme.ink)
+        .padding(.vertical, 12).padding(.horizontal, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink.opacity(0.08)))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .padding(.leading, 8)
     }
 
     /// A toolbar icon button with a HIG-compliant 44×44 pt tap target.
@@ -350,7 +443,7 @@ struct EditorView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .foregroundStyle(vm.toolMode == .draw ? .white : Theme.ink)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .draw ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
@@ -368,7 +461,7 @@ struct EditorView: View {
                 if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
             }
             .foregroundStyle(vm.toolMode == .erase ? .white : Theme.ink)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .erase ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
@@ -387,7 +480,7 @@ struct EditorView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .foregroundStyle(vm.toolMode == .shape ? .white : Theme.ink)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .shape ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
@@ -447,7 +540,7 @@ struct EditorView: View {
                 if vm.toolMode == .fill { Image(systemName: "chevron.down").font(.caption2) }
             }
             .foregroundStyle(vm.toolMode == .fill ? .white : Theme.ink)
-            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .fill ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
@@ -537,11 +630,11 @@ struct EditorView: View {
                 Label("Save", systemImage: "icloud.and.arrow.up")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "wrench.adjustable")
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .help("More")
+        .help("Actions")
         .accessibilityLabel("More options")
     }
 
@@ -700,9 +793,10 @@ struct EditorView: View {
                     }
                 }
 
-                // Stardust brush: drag to sprinkle stars, baked on release.
-                if vm.isStardustActive {
-                    stardustCatcher(disp: disp, eff: eff, off: off)
+                // Particle brushes (Stardust, stars, hearts, spray …): drag to
+                // sprinkle, baked into the layer on release.
+                if vm.isStampActive {
+                    stampCatcher(disp: disp, eff: eff, off: off)
                 }
             }
             .frame(width: disp.width, height: disp.height)
@@ -742,11 +836,15 @@ struct EditorView: View {
                     } else if let image = layer.image {
                         zoomSyncedImage(image, disp: disp, zf: zf, off: off)
                             .opacity(layer.opacity)
+                            .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
+                            .blendMode(layer.blend.swiftUI)
                     }
                 } else {
                     zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                     disp: disp, zf: zf, off: off)
                         .opacity(layer.opacity)
+                        .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
+                        .blendMode(layer.blend.swiftUI)
                 }
             }
         }
@@ -762,7 +860,7 @@ struct EditorView: View {
                        || !(activeLayer?.isVisible ?? false)
                        || (activeLayer?.isReference ?? false)
                        || vm.toolMode == .fill || vm.toolMode == .shape
-                       || vm.isStardustActive,
+                       || vm.isStampActive,
                    handle: canvasHandle,
                    // Pull firmly past the bottom edge → next page (creates one
                    // past the last); past the top edge → previous page (creates
@@ -775,10 +873,13 @@ struct EditorView: View {
                    onViewportChange: { zoom, offset in
                        canvasZoom = zoom
                        canvasOffset = offset
-                   })
+                   },
+                   strokeProcessor: vm.strokeProcessor)
             .frame(width: disp.width, height: disp.height)
             .opacity((activeLayer?.isVisible ?? false) && !(activeLayer?.isReference ?? false)
                      ? (activeLayer?.opacity ?? 1) : 0)
+            .mask { clipMask(for: active, cs: cs, disp: disp, zf: zf, off: off) }
+            .blendMode(activeLayer?.blend.swiftUI ?? .normal)
 
         // Above the ink: later layers (including any tracing reference).
         ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
@@ -786,7 +887,21 @@ struct EditorView: View {
                 zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                 disp: disp, zf: zf, off: off)
                     .opacity(layer.opacity)
+                    .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
+                    .blendMode(layer.blend.swiftUI)
             }
+        }
+    }
+
+    /// Clipping mask for layer `idx`: the clip base's pixels, or a full
+    /// rectangle when the layer isn't clipped.
+    @ViewBuilder
+    private func clipMask(for idx: Int, cs: CGSize, disp: CGSize, zf: CGFloat, off: CGPoint) -> some View {
+        if let base = vm.clipBaseIndex(for: idx) {
+            zoomSyncedImage(vm.inactiveLayerImage(vm.document.layers[base], size: cs),
+                            disp: disp, zf: zf, off: off)
+        } else {
+            Rectangle()
         }
     }
 
@@ -834,23 +949,22 @@ struct EditorView: View {
         }
     }
 
-    /// Sprinkles stardust along the drag with a live preview; the stamps are
-    /// baked into the layer as strokes when the finger lifts (one undo step).
+    /// Sprinkles particles along the drag with a live preview; they are baked
+    /// into the layer as strokes when the finger lifts (one undo step).
     @ViewBuilder
-    private func stardustCatcher(disp: CGSize, eff: CGFloat, off: CGPoint) -> some View {
+    private func stampCatcher(disp: CGSize, eff: CGFloat, off: CGPoint) -> some View {
         ZStack {
             Color.clear.contentShape(Rectangle())
                 .frame(width: disp.width, height: disp.height)
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        vm.sprinkleStardust(at: canvasPoint(value.location, eff: eff, off: off),
-                                            displayScale: max(eff, 0.0001))
+                        vm.sprinkle(at: canvasPoint(value.location, eff: eff, off: off),
+                                    displayScale: max(eff, 0.0001))
                     }
-                    .onEnded { _ in vm.endStardustStroke() })
+                    .onEnded { _ in vm.endSprinkle() })
             Canvas { ctx, _ in
-                for stamp in vm.stardustStamps {
-                    ctx.fill(Stardust.previewPath(for: stamp, scale: eff),
-                             with: .color(vm.color.opacity(stamp.alpha)))
+                for particle in vm.particles {
+                    StampEngine.draw(particle, in: &ctx, scale: eff)
                 }
             }
             .frame(width: disp.width, height: disp.height)
@@ -893,5 +1007,67 @@ struct SymmetryGuides: View {
                        style: StrokeStyle(lineWidth: 2, dash: [12, 10]))
         }
         .frame(width: size.width, height: size.height)
+    }
+}
+
+/// Procreate-style vertical slider for the left sidebar (drag up = more).
+struct VerticalSlider: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var label: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            let t = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
+            ZStack(alignment: .bottom) {
+                Capsule().fill(Theme.ink.opacity(0.1)).frame(width: 8)
+                Capsule().fill(Theme.primary.opacity(0.8))
+                    .frame(width: 8, height: max(8, h * t))
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: 26, height: 16)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .offset(y: -(h - 16) * t)
+            }
+            .frame(width: 36, height: h)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                let f = 1 - min(max(g.location.y / h, 0), 1)
+                value = range.lowerBound + f * (range.upperBound - range.lowerBound)
+            })
+        }
+        .frame(width: 36)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100)) percent")
+        .accessibilityAdjustableAction { dir in
+            let step = (range.upperBound - range.lowerBound) / 20
+            value = min(range.upperBound, max(range.lowerBound, value + (dir == .increment ? step : -step)))
+        }
+    }
+}
+
+extension LayerBlendMode {
+    var swiftUI: BlendMode {
+        switch self {
+        case .normal: return .normal
+        case .multiply: return .multiply
+        case .darken: return .darken
+        case .colorBurn: return .colorBurn
+        case .screen: return .screen
+        case .lighten: return .lighten
+        case .colorDodge: return .colorDodge
+        case .add: return .plusLighter
+        case .overlay: return .overlay
+        case .softLight: return .softLight
+        case .hardLight: return .hardLight
+        case .difference: return .difference
+        case .exclusion: return .exclusion
+        case .hue: return .hue
+        case .saturation: return .saturation
+        case .color: return .color
+        case .luminosity: return .luminosity
+        }
     }
 }

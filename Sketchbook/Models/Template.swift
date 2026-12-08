@@ -10,6 +10,8 @@ enum TemplateKind: String, CaseIterable, Codable, Identifiable {
     case isometric
     case storyboard
     case musicStaff
+    case moonlitNight         // full-colour night scene to paint over
+    case moonlitNightOutline  // the same scene as line art to colour in
 
     var id: String { rawValue }
 
@@ -23,6 +25,8 @@ enum TemplateKind: String, CaseIterable, Codable, Identifiable {
         case .isometric: return "Isometric"
         case .storyboard: return "Storyboard"
         case .musicStaff: return "Music Staff"
+        case .moonlitNight: return "Moonlit Night"
+        case .moonlitNightOutline: return "Night Outline"
         }
     }
 
@@ -36,6 +40,8 @@ enum TemplateKind: String, CaseIterable, Codable, Identifiable {
         case .isometric: return "cube"
         case .storyboard: return "rectangle.split.3x3"
         case .musicStaff: return "music.note.list"
+        case .moonlitNight: return "moon.stars.fill"
+        case .moonlitNightOutline: return "moon.stars"
         }
     }
 }

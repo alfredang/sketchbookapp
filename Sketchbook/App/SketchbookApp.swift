@@ -5,6 +5,12 @@ struct SketchbookApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = DocumentStore()
 
+    init() {
+        #if DEBUG
+        BrushContactSheet.writeIfRequested()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             MainTabView()

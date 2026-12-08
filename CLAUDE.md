@@ -65,6 +65,15 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
 - Flood-fill boundary detection composites the ARTWORK only (`includeBackground: false`) —
   template grid/ruled lines must not fence fills.
 
+- **Brush library** (1.7+): `BrushType` is a data-driven struct; its `rawValue` ids are
+  persisted, so never rename a shipped id. Extra behaviour comes from `StrokeEffects`
+  (post-processing finished strokes; PencilKit appends the stroke AFTER
+  `canvasViewDidEndUsingTool`, hence `pendingToolStroke` in `CanvasView`) and
+  `StampEngine` (particle brushes). Build particle strokes with `StampEngine.solid`:
+  slow, distance-based `timeOffset`s. With 1/240 s spacing the pen thins the ink until
+  particles vanish. Check every brush with the DEBUG contact sheet
+  (`SIMCTL_CHILD_BRUSH_SHEET_PATH=<png> xcrun simctl launch …`).
+
 ## Follow-ups / future work
 
 See **[ROADMAP.md](ROADMAP.md)** for the tracked backlog. **1.5** (in review) fixed the

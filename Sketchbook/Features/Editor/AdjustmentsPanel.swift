@@ -117,7 +117,11 @@ struct AdjustmentDetail: View {
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(Theme.mutedInk)
                     }
-                    Slider(value: binding(param), in: param.range)
+                    if param.options != nil {
+                        Slider(value: binding(param), in: param.range, step: 1)
+                    } else {
+                        Slider(value: binding(param), in: param.range)
+                    }
                 }
             }
         }
@@ -127,6 +131,9 @@ struct AdjustmentDetail: View {
 
     private func valueLabel(_ param: AdjustmentParam) -> String {
         let v = params[param.key] ?? param.initial
+        if let options = param.options {
+            return options[max(0, min(options.count - 1, Int(v.rounded())))]
+        }
         let text = param.range.upperBound - param.range.lowerBound <= 4
             ? String(format: "%.2f", v)
             : String(Int(v))

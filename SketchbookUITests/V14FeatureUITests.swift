@@ -42,8 +42,11 @@ final class V14FeatureUITests: XCTestCase {
         sleep(1)
 
         // Drag the star out on the canvas, then confirm with the check button.
-        let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.38))
-        let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.58))
+        // Anchor to the canvas so the drag lands on the page on iPhone too.
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        let target: XCUIElement = canvas.exists ? canvas : app
+        let a = target.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.42))
+        let b = target.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.60))
         a.press(forDuration: 0.1, thenDragTo: b, withVelocity: 200, thenHoldForDuration: 0.1)
         let add = app.buttons["Add"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5))
@@ -54,7 +57,7 @@ final class V14FeatureUITests: XCTestCase {
 
         // Fill tool: tap inside the star → vector fill (another undo step).
         app.buttons["Fill"].firstMatch.tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.335, dy: 0.48)).tap()
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.425, dy: 0.51)).tap()
         sleep(1)
         XCTAssertTrue(undo.isEnabled)
         snapshot("v14-02-star-filled")
@@ -150,6 +153,9 @@ final class V14FeatureUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
 
         app.buttons["Brushes"].firstMatch.tap()
+        // 1.7 two-column library: open the Sparkles category first.
+        let sparkles = app.buttons["Sparkles brushes"].firstMatch
+        if sparkles.waitForExistence(timeout: 3) { sparkles.tap() }
         let stardust = app.buttons["Stardust"].firstMatch
         XCTAssertTrue(stardust.waitForExistence(timeout: 5))
         stardust.tap()

@@ -28,6 +28,10 @@ enum TemplateRenderer {
                 drawMusicStaff(c, size: size, color: line)
             case .ringFile:
                 drawRingFile(c, size: size, line: line, accent: accent)
+            case .moonlitNight:
+                NightScene.composite(size: size).draw(in: CGRect(origin: .zero, size: size))
+            case .moonlitNightOutline:
+                NightScene.outline(size: size).draw(in: CGRect(origin: .zero, size: size))
             }
         }
     }

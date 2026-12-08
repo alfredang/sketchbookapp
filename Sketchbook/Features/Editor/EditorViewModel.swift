@@ -26,6 +26,8 @@ final class EditorViewModel: ObservableObject {
     @Published var color: Color = .black { didSet { syncPendingShapeStyle() } }
     @Published var width: CGFloat = EditorViewModel.defaultBrushSize { didSet { syncPendingShapeStyle() } }
     @Published var eraseWidth: CGFloat = 24
+    /// Brush opacity (left sidebar), multiplied into the ink colour's alpha.
+    @Published var brushOpacity: Double = 1
     @Published var toolMode: ToolMode = .draw {
         didSet {
             // Leaving shape mode with a shape still being adjusted BAKES it in
@@ -205,6 +207,8 @@ final class EditorViewModel: ObservableObject {
             guard document.layers[activeIndex].drawing != newValue else { return }
             snapshot()
             document.layers[activeIndex].drawing = newValue
+            // Clipped layers above use this layer's image as their mask.
+            invalidateLayerImage(document.layers[activeIndex].id)
         }
     }
 
@@ -217,7 +221,7 @@ final class EditorViewModel: ObservableObject {
     var currentTool: PKTool {
         switch toolMode {
         case .draw:
-            return brush.tool(color: UIColor(color), width: width)
+            return brush.tool(color: inkColor, width: width)
         case .erase:
             return PKEraserTool(.bitmap, width: eraseWidth)
         case .lasso:
@@ -229,6 +233,23 @@ final class EditorViewModel: ObservableObject {
             // canvas is locked in these modes, so keep a harmless pen.
             return brush.tool(color: UIColor(color), width: width)
         }
+    }
+
+    /// The current colour with the sidebar opacity applied.
+    var inkColor: UIColor {
+        let c = UIColor(color)
+        var a: CGFloat = 1
+        c.getRed(nil, green: nil, blue: nil, alpha: &a)
+        return c.withAlphaComponent(a * CGFloat(brushOpacity))
+    }
+
+    /// Post-processing for strokes the brush just laid down (glow, bristles,
+    /// sparkle trails …). nil for plain ink brushes and non-draw tools, so
+    /// lasso duplicates / eraser edits are never re-processed.
+    var strokeProcessor: (([PKStroke]) -> [PKStroke])? {
+        guard toolMode == .draw, !brush.effects.isEmpty, !brush.isStamp else { return nil }
+        let effects = brush.effects
+        return { StrokeEffects.apply(effects, to: $0) }
     }
 
     // MARK: - Vector shapes
@@ -588,6 +609,71 @@ final class EditorViewModel: ObservableObject {
         document.layers[index].name = name
     }
 
+    func setLayerOpacity(_ index: Int, _ value: Double, snapshotFirst: Bool = false) {
+        guard document.layers.indices.contains(index) else { return }
+        if snapshotFirst { snapshot() }
+        document.layers[index].opacity = value
+        layerThumbCache.removeValue(forKey: document.layers[index].id)
+    }
+
+    func setBlendMode(_ index: Int, _ mode: LayerBlendMode) {
+        guard document.layers.indices.contains(index) else { return }
+        snapshot()
+        document.layers[index].blendMode = mode
+        Haptics.select()
+    }
+
+    /// Clipping mask: the layer only shows where the layer below has paint.
+    func toggleClipping(_ index: Int) {
+        guard document.layers.indices.contains(index), index > 0 else { return }
+        snapshot()
+        document.layers[index].isClipped = !(document.layers[index].isClipped ?? false)
+        Haptics.select()
+    }
+
+    /// Nearest non-clipped layer below `index` (the clipping base).
+    func clipBaseIndex(for index: Int) -> Int? {
+        guard document.layers.indices.contains(index),
+              document.layers[index].isClipped == true else { return nil }
+        var i = index - 1
+        while i >= 0 {
+            if document.layers[i].isClipped != true { return i }
+            i -= 1
+        }
+        return nil
+    }
+
+    /// Erase everything on one layer (undoable).
+    func clearLayer(_ index: Int) {
+        guard document.layers.indices.contains(index), !document.layers[index].isLocked else { return }
+        snapshot()
+        document.layers[index].drawing = PKDrawing()
+        document.layers[index].imageData = nil
+        document.layers[index].placedShapes = nil
+        invalidateLayerImage(document.layers[index].id)
+        layerThumbCache.removeValue(forKey: document.layers[index].id)
+        Haptics.select()
+    }
+
+    /// Merge a layer into the one below it, honouring opacity, blend mode
+    /// and clipping. The result is raster (like Adjustments).
+    func mergeDown(_ index: Int) {
+        guard index > 0, document.layers.indices.contains(index),
+              !document.layers[index - 1].isLocked else { return }
+        snapshot()
+        let size = document.canvasSize
+        let merged = LayerCompositor.merge(upper: document.layers[index],
+                                           lower: document.layers[index - 1],
+                                           size: size)
+        document.layers[index - 1].imageData = merged.pngData()
+        document.layers[index - 1].drawing = PKDrawing()
+        document.layers.remove(at: index)
+        document.activeLayerIndex = index - 1
+        invalidateLayerImage(nil)
+        layerThumbCache.removeAll()
+        Haptics.select()
+    }
+
     /// Distinct group names currently in use.
     var groupNames: [String] {
         var seen = [String]()
@@ -673,31 +759,37 @@ final class EditorViewModel: ObservableObject {
         Haptics.select()
     }
 
-    // MARK: - Stardust brush
+    // MARK: - Particle (stamp) brushes — Stardust, stars, hearts, spray …
 
     /// Particles sprinkled during the current drag, previewed by the overlay.
-    @Published var stardustStamps: [StardustStamp] = []
+    @Published var particles: [StampParticle] = []
     private var lastSprinklePoint: CGPoint?
 
-    var isStardustActive: Bool { toolMode == .draw && brush == .stardust }
+    var isStampActive: Bool { toolMode == .draw && brush.isStamp }
 
-    /// Scatter stardust along the drag. `point` is in canvas coordinates;
+    /// Scatter particles along the drag. `point` is in canvas coordinates;
     /// `displayScale` converts the nominal brush size to canvas pixels so the
     /// sprinkle matches the on-screen brush size.
-    func sprinkleStardust(at point: CGPoint, displayScale: CGFloat) {
-        guard !activeLayerLocked, stardustStamps.count < Stardust.maxStampsPerStroke else { return }
+    func sprinkle(at point: CGPoint, displayScale: CGFloat) {
+        guard let style = brush.stamp, !activeLayerLocked,
+              particles.count < StampEngine.maxParticlesPerStroke else { return }
         let brushSize = width / max(displayScale, 0.0001) * 0.9
-        let new = Stardust.scatter(from: lastSprinklePoint, to: point, brushSize: brushSize)
+        let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
+                                      brushSize: brushSize, color: inkColor)
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
-        stardustStamps.append(contentsOf: new)
+        particles.append(contentsOf: new)
     }
 
-    /// Bake the sprinkled stamps into the active layer as one undo step.
-    func endStardustStroke() {
-        defer { stardustStamps = []; lastSprinklePoint = nil }
-        guard !activeLayerLocked, !stardustStamps.isEmpty else { return }
-        let strokes = Stardust.strokes(for: stardustStamps, color: UIColor(color))
+    /// Bake the sprinkled particles into the active layer as one undo step.
+    func endSprinkle() {
+        defer { particles = []; lastSprinklePoint = nil }
+        guard !activeLayerLocked, !particles.isEmpty else { return }
+        var strokes = StampEngine.strokes(for: particles)
+        if symmetry != .off {
+            strokes += SymmetryEngine.mirror(strokes: strokes, mode: symmetry,
+                                             canvasSize: document.canvasSize)
+        }
         guard !strokes.isEmpty else { return }
         var drawing = activeDrawing
         drawing.strokes.append(contentsOf: strokes)

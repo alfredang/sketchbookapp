@@ -65,3 +65,29 @@ approved on the App Store).
 
 ---
 _Last updated alongside the 1.2 (build 11) submission._
+
+## 1.7 — Brush library, layers, Moonlit Night (in progress)
+
+Shipped in this build (original implementations; no third-party brush assets):
+- **Brush library**: ~170 brushes in 20 categories (Sparkles, Sketching, Inking, …,
+  Touch-ups), data-driven in `BrushType`. Behaviour beyond PencilKit's 7 inks comes from
+  `StrokeEffects` (glow, strands, sketchy, outline, shadow, dashed, rainbow, jagged,
+  sprinkle trails) and `StampEngine` particle brushes (stars, hearts, glitter, spray,
+  leaves, rain, snow, bubbles, …). Shipped brush ids are persisted — never rename them.
+- **Layers**: 17 blend modes, opacity slider, clipping masks, Merge Down, Clear Layer
+  (Layer Options sheet).
+- **Adjustments**: Opacity, Curves, Perspective Blur, Glitch, Liquify, Gradient Map presets.
+- **Moonlit Night** template + outline, and a seeded layered sample document.
+- **Studio layout**: Gallery/Actions/Adjust/Select/Transform left; tools + colour right;
+  size/opacity sidebar with undo/redo on the canvas edge.
+
+Follow-ups:
+- **Alpha Lock** per layer (not implemented yet).
+- Particle (stamp) brushes reset zoom on select, like Stardust before them.
+- Stroke effects are applied when the stroke ends (PencilKit appends the stroke after
+  `canvasViewDidEndUsingTool`, hence `Coordinator.pendingToolStroke`) — the live stroke
+  shows the plain ink until release.
+- Particle strokes are built with distance-based `timeOffset`s (`StampEngine.solid`):
+  PencilKit's pen thins ink for fast (1/240 s) point spacing, which made dots/stamps
+  near-invisible. Keep that when adding shapes.
+- Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7]
+- New brush library with about 170 brushes in 20 categories, including Sparkles, Sketching, Inking, Painting, Airbrushing, Spray Paints, Textures, Elements, Luminance, Organic, Water and Retro. Every brush shows a live stroke preview.
+- Sparkle and particle brushes: scatter stars, hearts, glitter, confetti, flowers, leaves, snow, rain and bubbles, plus pens that leave a trail of stars or hearts beside the line.
+- Glow, neon, rainbow, dry-brush, sketchy, outline, shadow and dashed brush effects.
+- Layers: 17 blend modes (Multiply, Screen, Overlay, Add and more), an opacity slider, clipping masks, Merge Down and Clear Layer in the new Layer Options panel.
+- New adjustments: Opacity, Curves, Perspective Blur, Glitch, Liquify and Gradient Map presets.
+- New Moonlit Night template (full colour and outline) and a layered Moonlit Night sample sketch in the Gallery.
+- Redesigned studio layout: gallery and actions on the left, tools and colour on the right, and a brush size and opacity sidebar with undo and redo on the edge of the canvas.
+
 ## [1.6]
 - Fixed the View in AR preview jumping and swimming as you moved the device: the floating sketch now stays rock-steady in front of the camera until you tap a surface to place it.
 - Added quick page-clearing to the eraser: tap the eraser again to Clear Current Page or Clear All Pages (clearing every page asks for confirmation first). Both are undoable.

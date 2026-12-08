@@ -39,7 +39,7 @@ struct EditorSidePanel: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 320)
+        .frame(width: 340)
         .background(Theme.background)
         .overlay(Divider(), alignment: .leading)
     }

@@ -22,6 +22,12 @@ struct Layer: Identifiable, Codable, Equatable {
     /// Vector shapes baked into this layer, kept so the fill tool can
     /// tap-to-fill them later. Optional so pre-1.4 documents still decode.
     var placedShapes: [PlacedShape]?
+    /// Blend mode (nil = normal; optional so pre-1.7 documents still decode).
+    var blendMode: LayerBlendMode?
+    /// Clipping mask: show only where the nearest unclipped layer below has paint.
+    var isClipped: Bool?
+
+    var blend: LayerBlendMode { blendMode ?? .normal }
 
     init(id: UUID = UUID(),
          name: String,
@@ -52,5 +58,83 @@ struct Layer: Identifiable, Codable, Equatable {
     var image: UIImage? {
         guard let imageData else { return nil }
         return UIImage(data: imageData)
+    }
+}
+
+/// Layer blend modes (shown live in the editor and honoured on export/merge).
+enum LayerBlendMode: String, Codable, CaseIterable, Identifiable {
+    case normal, multiply, darken, colorBurn
+    case screen, lighten, colorDodge, add
+    case overlay, softLight, hardLight
+    case difference, exclusion
+    case hue, saturation, color, luminosity
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .normal: return "Normal"
+        case .multiply: return "Multiply"
+        case .darken: return "Darken"
+        case .colorBurn: return "Colour Burn"
+        case .screen: return "Screen"
+        case .lighten: return "Lighten"
+        case .colorDodge: return "Colour Dodge"
+        case .add: return "Add"
+        case .overlay: return "Overlay"
+        case .softLight: return "Soft Light"
+        case .hardLight: return "Hard Light"
+        case .difference: return "Difference"
+        case .exclusion: return "Exclusion"
+        case .hue: return "Hue"
+        case .saturation: return "Saturation"
+        case .color: return "Colour"
+        case .luminosity: return "Luminosity"
+        }
+    }
+
+    /// One-letter badge for the layers list.
+    var badge: String {
+        switch self {
+        case .normal: return "N"
+        case .multiply: return "M"
+        case .darken: return "D"
+        case .colorBurn: return "CB"
+        case .screen: return "S"
+        case .lighten: return "L"
+        case .colorDodge: return "CD"
+        case .add: return "A"
+        case .overlay: return "O"
+        case .softLight: return "SL"
+        case .hardLight: return "HL"
+        case .difference: return "Di"
+        case .exclusion: return "E"
+        case .hue: return "H"
+        case .saturation: return "Sa"
+        case .color: return "C"
+        case .luminosity: return "Lu"
+        }
+    }
+
+    var cgBlendMode: CGBlendMode {
+        switch self {
+        case .normal: return .normal
+        case .multiply: return .multiply
+        case .darken: return .darken
+        case .colorBurn: return .colorBurn
+        case .screen: return .screen
+        case .lighten: return .lighten
+        case .colorDodge: return .colorDodge
+        case .add: return .plusLighter
+        case .overlay: return .overlay
+        case .softLight: return .softLight
+        case .hardLight: return .hardLight
+        case .difference: return .difference
+        case .exclusion: return .exclusion
+        case .hue: return .hue
+        case .saturation: return .saturation
+        case .color: return .color
+        case .luminosity: return .luminosity
+        }
     }
 }

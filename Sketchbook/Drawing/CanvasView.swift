@@ -61,11 +61,15 @@ struct CanvasView: UIViewRepresentable {
     /// Reports the live zoom scale + content offset so sibling layers render
     /// in register with the canvas content.
     var onViewportChange: ((CGFloat, CGPoint) -> Void)?
+    /// Brush stroke effects (glow, bristles, sparkle trails …), applied to the
+    /// strokes a tool-up just finished. Never applied to undo/lasso changes.
+    var strokeProcessor: (([PKStroke]) -> [PKStroke])?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = FittingCanvasView()
+        canvas.accessibilityIdentifier = "drawingCanvas"   // UI tests anchor drags here
         canvas.delegate = context.coordinator
         handle?.canvas = canvas
         canvas.onLayout = { [weak canvas, weak coordinator = context.coordinator] in
@@ -166,6 +170,10 @@ struct CanvasView: UIViewRepresentable {
         /// True between tool-down and tool-up. While true, `updateUIView` must not
         /// reassign `canvas.drawing`, or the active stroke is cancelled.
         var isDrawing = false
+        /// Set when a tool lifts: PencilKit appends the finished stroke to
+        /// the drawing only AFTER `canvasViewDidEndUsingTool`, so brush
+        /// effects are applied on the next commit that sees new strokes.
+        var pendingToolStroke = false
         /// True while we are programmatically assigning `canvas.drawing` from the
         /// binding, so the resulting delegate callback doesn't echo it back.
         var isPullingIn = false
@@ -309,6 +317,7 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = true
+            pendingToolStroke = false
             // Palm rejection for the scroll view: while the tool is down a
             // resting palm must not pan/zoom the page.
             scrollReEnableWork?.cancel()
@@ -317,6 +326,7 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = false
+            pendingToolStroke = true
             commit(canvasView)
             // Wait a short grace period before re-enabling scroll: between
             // strokes the pencil lifts for a fraction of a second while the palm
@@ -344,6 +354,19 @@ struct CanvasView: UIViewRepresentable {
         private func commit(_ canvasView: PKCanvasView) {
             guard !isApplyingSymmetry, !isPullingIn else { return }
             var newDrawing = canvasView.drawing
+            var changed = false
+
+            // Brush effects: replace the strokes just drawn with their
+            // processed versions (only for a real tool-up, never undo/lasso).
+            if pendingToolStroke, newDrawing.strokes.count > lastStrokeCount {
+                pendingToolStroke = false
+                if let process = parent.strokeProcessor {
+                    let added = Array(newDrawing.strokes[lastStrokeCount...])
+                    newDrawing.strokes.removeLast(added.count)
+                    newDrawing.strokes.append(contentsOf: process(added))
+                    changed = true
+                }
+            }
 
             // Mirror strokes added since the last commit.
             if parent.symmetry != .off, newDrawing.strokes.count > lastStrokeCount {
@@ -352,11 +375,14 @@ struct CanvasView: UIViewRepresentable {
                                                      mode: parent.symmetry,
                                                      canvasSize: parent.canvasSize)
                 if !mirrored.isEmpty {
-                    isApplyingSymmetry = true
                     newDrawing.strokes.append(contentsOf: mirrored)
-                    canvasView.drawing = newDrawing
-                    isApplyingSymmetry = false
+                    changed = true
                 }
+            }
+            if changed {
+                isApplyingSymmetry = true
+                canvasView.drawing = newDrawing
+                isApplyingSymmetry = false
             }
             lastStrokeCount = newDrawing.strokes.count
             // Record what we pushed, then commit SYNCHRONOUSLY. An async commit
