@@ -80,7 +80,17 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   dynamics, not just a different `defaultWidth`, and be checked on the contact sheet.
   Pressure is normalised per stroke (`force / max force`); finger strokes count as full
   pressure. Avoid `.monoline` ink for hairlines (renders faint grey, caps width) — use
-  `.pen` with `pressureSize: 0`.
+  `.pen` with `pressureSize: 0`. `.pencil` ink can't draw below **2.4 pt**
+  (`validWidthRange` 2.4…16): pencil grades set real point widths
+  (`PencilGrade.pointWidth`, converted with `BrushType.nominalSize(forPoints:)`) above
+  that, and the pencil brush gets no extra pressure → opacity (the ink already fades).
+- **Never rebuild pencil / crayon / watercolor points** (1.8 build 23): PencilKit keeps
+  hidden per-point texture state for these inks that `PKStrokePoint(...)` cannot recreate —
+  even an exact copy (all fields incl. `secondaryScale`) renders ~30% thinner and fainter,
+  so strokes "went thin on lift". `PKInk.keepsNativePoints` gates smoothing and dynamics;
+  move/scale/rotate them via `PKStroke.transform`, never by re-creating points. Measure
+  with the DEBUG probe: `SIMCTL_CHILD_STROKE_DIAG_DIR=<dir>` (or `TEST_RUNNER_STROKE_DIAG_DIR`
+  in a UI test) writes each finished stroke's pipeline stages as PNG + dark-pixel counts.
 - **Stroke post-processing** (1.8): `CanvasView.strokeProcessor` gets the finished strokes
   plus the tool-up `Date`; Shape Snap (hold ≥ `StrokeProcessing.snapHoldDuration`) or
   StreamLine smoothing, then `BrushDynamicsEngine` (pressure/speed/jitter/taper), then

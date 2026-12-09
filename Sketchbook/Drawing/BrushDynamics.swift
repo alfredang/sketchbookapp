@@ -28,12 +28,26 @@ struct BrushDynamics {
     var streamline: Double = 0.15
 }
 
+extension PKInk {
+    /// Inks whose finished strokes must never be rebuilt point by point.
+    /// PencilKit keeps hidden per-point texture state for them that the public
+    /// `PKStrokePoint` initializer drops: even an exact copy renders about 30%
+    /// thinner and fainter. Transform them with `PKStroke.transform` instead.
+    var keepsNativePoints: Bool {
+        switch inkType {
+        case .pencil, .crayon, .watercolor: return true
+        default: return false
+        }
+    }
+}
+
 enum BrushDynamicsEngine {
 
     /// Rewrite each point's width and opacity from pressure, speed, jitter
     /// and taper. Positions and timing are untouched, so it composes with
     /// Stroke Smoothing (run before) and brush effects (run after).
     static func apply(_ stroke: PKStroke, _ d: BrushDynamics, taper: Double) -> PKStroke {
+        guard !stroke.ink.keepsNativePoints else { return stroke }
         let t = stroke.transform
         let src = Array(stroke.path)
         guard src.count >= 2 else { return stroke }
@@ -63,14 +77,7 @@ enum BrushDynamicsEngine {
         let sizeNoise = d.sizeJitter > 0 ? noise(cum, wavelength: 18) : []
         let alphaNoise = d.opacityJitter > 0 ? noise(cum, wavelength: 12) : []
 
-        // Inks whose own point sizes carry tilt shading keep them; flat inks
-        // are rebased on one width so the dynamics fully define the shape.
-        let keepsOwnSize: Bool = {
-            switch stroke.ink.inkType {
-            case .pencil, .crayon, .watercolor: return true
-            default: return false
-            }
-        }()
+        // Rebase on one width so the dynamics fully define the shape.
         let widths = src.map { max($0.size.width, $0.size.height) }.sorted()
         let base = widths[min(Int(Double(widths.count) * 0.9), widths.count - 1)]
 
@@ -90,12 +97,12 @@ enum BrushDynamicsEngine {
             alpha *= d.speedOpacity >= 0 ? 1 - d.speedOpacity * 0.6 * sp : 1 + d.speedOpacity * 0.6 * (1 - sp)
             if !alphaNoise.isEmpty { alpha *= 1 - d.opacityJitter * 0.5 * (alphaNoise[i] + 1) / 2 }
 
-            let w = keepsOwnSize ? p.size.width * size : base * size
-            let h = keepsOwnSize ? p.size.height * size : base * size
+            let w = base * size, h = base * size
             return PKStrokePoint(location: locs[i], timeOffset: p.timeOffset,
                                  size: CGSize(width: max(w, 0.4), height: max(h, 0.4)),
                                  opacity: max(0.05, min(p.opacity * alpha, 1)), force: p.force,
-                                 azimuth: p.azimuth, altitude: p.altitude)
+                                 azimuth: p.azimuth, altitude: p.altitude,
+                                 secondaryScale: p.secondaryScale)
         }
         return PKStroke(ink: stroke.ink,
                         path: PKStrokePath(controlPoints: pts, creationDate: stroke.path.creationDate),

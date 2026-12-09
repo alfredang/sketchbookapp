@@ -4,6 +4,11 @@ import CoreGraphics
 /// look different (Procreate Brush Studio model — see `BrushDynamics`).
 extension BrushType {
 
+    /// Pencil, crayon and watercolor ink: strokes stay exactly as PencilKit
+    /// drew them (see `PKInk.keepsNativePoints`), so smoothing, taper and the
+    /// pressure / speed dynamics don't apply.
+    var keepsNativePoints: Bool { [.pencil, .crayon, .watercolor].contains(inkType) }
+
     static func categoryDynamics(_ c: Category) -> BrushDynamics {
         switch c {
         case .sketching:
@@ -71,6 +76,11 @@ extension BrushType {
         "brushMarker": BrushDynamics(pressureSize: 0.8, speedSize: 0.3, taper: 0.4, streamline: 0.3),
 
         // ── Sketching ───────────────────────────────────────────────────
+        // Graphite pencil (used by the 2H…6B grades): PencilKit's pencil ink
+        // already fades with pressure and shows grain, so no extra opacity
+        // response — that left every grade faint.
+        "pencil": BrushDynamics(sizeRange: 0.8...16, pressureSize: 0.25, pressureOpacity: 0,
+                                sizeJitter: 0.04, taper: 0.08, streamline: 0.08),
         "hardLead": BrushDynamics(pressureSize: 0.1, pressureOpacity: 0.5, taper: 0.05, streamline: 0.1),
         "softGraphite": BrushDynamics(pressureSize: 0.45, pressureOpacity: 0.35, sizeJitter: 0.12,
                                       taper: 0.15, streamline: 0.06),

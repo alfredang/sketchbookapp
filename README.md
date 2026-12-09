@@ -19,7 +19,7 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 🖋️ **Brush dynamics** | Every brush has its own size range and response to **Apple Pencil pressure** and **stroke speed** (plus jitter, taper and StreamLine), so Studio Pen, Gel Pen, Brush Pen, Technical Pen, Monoline and Fountain Pen each draw a distinct line |
 | 🎛️ **Brush Settings** | Per-brush size range, opacity, Stroke Smoothing, taper, Pressure → Size / Opacity, Speed → Size, particle spacing / scatter / jitter — saved per brush, with Reset |
 | 🔵 **Shape Snap** | Hold at the end of a stroke and it snaps to a clean line, arc, circle, ellipse, rectangle, triangle or polygon |
-| ✒️ **Pencil grades** | Graphite 2H · H · HB · 2B · 4B · 6B (darkness + width) |
+| ✒️ **Pencil grades** | Graphite 2H · H · HB · 2B · 4B · 6B — from a fine grey line to a broad black one, with real-ink previews; pencil, crayon and watercolor strokes keep exactly the line you drew |
 | 📄 **Multi-page sketchbooks** | Many pages per sketchbook — pull firmly past the top/bottom edge to flip (past the last page creates a new one), add before/after, clear or delete |
 | 🗒️ **Pages sidebar** | iPad: every page as a live thumbnail — tap to jump, drag to reorder, trash to delete |
 | 🔷 **Vector shapes** | Rectangle, circle, triangle, line, diamond, star, pentagon, hexagon, arrow & heart — drag out, rotate/resize/flip with handles, optional solid fill |
@@ -92,6 +92,8 @@ zoom. All `PKDrawing` rasterisation runs under light traits (Dark Mode inverts P
 Brushes are data-driven `BrushType`s: PencilKit offers seven inks, so each finished stroke is
 post-processed on lift — StreamLine smoothing, then per-brush dynamics (pressure, speed, jitter,
 taper), then brush effects — in one undo step; particle brushes are stamped by `StampEngine`.
+Pencil, crayon and watercolor strokes are never rebuilt (PencilKit's hidden per-point texture
+state would be lost and the line would thin), so they keep PencilKit's own pressure, tilt and grain.
 Symmetry mirrors freshly drawn strokes on commit. Color fill vector-fills placed shapes or
 flood-fills a rasterised artwork snapshot. Documents written before multi-page support migrate
 automatically.

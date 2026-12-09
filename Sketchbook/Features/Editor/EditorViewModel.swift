@@ -319,10 +319,24 @@ final class EditorViewModel: ObservableObject {
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
                     out.append(shape)
                     snapped = kind
+                } else if stroke.ink.keepsNativePoints {
+                    // Pencil / crayon / watercolor: PencilKit stores hidden
+                    // per-point texture state that `PKStrokePoint(...)` cannot
+                    // recreate, so any rebuilt copy renders ~30% thinner and
+                    // fainter (the "6B goes thin on lift" bug). Keep it as drawn;
+                    // the ink's own pressure, tilt and grain are its dynamics.
+                    #if DEBUG
+                    StrokeDiagnostics.dump([("original", stroke)])
+                    #endif
+                    out.append(stroke)
                 } else {
                     // StreamLine, then pressure / speed / jitter / taper.
                     let smoothed = StrokeProcessing.smooth(stroke, amount: settings.smoothing)
-                    out.append(BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper))
+                    let processed = BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper)
+                    #if DEBUG
+                    StrokeDiagnostics.dump([("original", stroke), ("smoothed", smoothed), ("processed", processed)])
+                    #endif
+                    out.append(processed)
                 }
             }
             if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }

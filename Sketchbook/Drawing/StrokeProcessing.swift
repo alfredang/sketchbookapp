@@ -62,6 +62,7 @@ enum StrokeProcessing {
         let mid = src.isEmpty ? nil : src[src.count / 2]
         let force = mid?.force ?? 1, azimuth = mid?.azimuth ?? 0, altitude = mid?.altitude ?? .pi / 2
         let opacity = mid?.opacity ?? 1
+        let secondaryScale = mid?.secondaryScale ?? 1
         // Original drawing speed (canvas px / s), clamped to a sane range.
         let length = ShapeRecognizer.pathLength(src.map(\.location))
         let duration = max((src.last?.timeOffset ?? 0) - (src.first?.timeOffset ?? 0), 0.05)
@@ -70,7 +71,8 @@ enum StrokeProcessing {
         let cps: [PKStrokePoint] = points.enumerated().map { i, p in
             if i > 0 { t += max(Double(hypot(p.x - points[i - 1].x, p.y - points[i - 1].y)) / speed, 0.001) }
             return PKStrokePoint(location: p, timeOffset: t, size: CGSize(width: w, height: w),
-                                 opacity: opacity, force: force, azimuth: azimuth, altitude: altitude)
+                                 opacity: opacity, force: force, azimuth: azimuth, altitude: altitude,
+                                 secondaryScale: secondaryScale)
         }
         return PKStroke(ink: original.ink,
                         path: PKStrokePath(controlPoints: cps, creationDate: original.path.creationDate))
@@ -82,11 +84,13 @@ enum StrokeProcessing {
     /// timing are preserved per point) and optionally taper its ends.
     /// `amount` 0…1; 0 with no taper returns the stroke unchanged.
     static func smooth(_ stroke: PKStroke, amount: Double, taper: Double = 0) -> PKStroke {
+        guard !stroke.ink.keepsNativePoints else { return stroke }
         guard amount > 0.001 || taper > 0.001 else { return stroke }
         let t = stroke.transform
         var pts = stroke.path.interpolatedPoints(by: .distance(2)).map { p in
             PKStrokePoint(location: p.location.applying(t), timeOffset: p.timeOffset, size: p.size,
-                          opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude)
+                          opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude,
+                          secondaryScale: p.secondaryScale)
         }
         guard pts.count >= 3 else { return stroke }
 
@@ -109,7 +113,8 @@ enum StrokeProcessing {
                 let p = pts[i]
                 return PKStrokePoint(location: CGPoint(x: xs[i], y: ys[i]), timeOffset: p.timeOffset,
                                      size: p.size, opacity: p.opacity, force: p.force,
-                                     azimuth: p.azimuth, altitude: p.altitude)
+                                     azimuth: p.azimuth, altitude: p.altitude,
+                                     secondaryScale: p.secondaryScale)
             }
         }
 
@@ -130,7 +135,8 @@ enum StrokeProcessing {
                                      size: CGSize(width: max(p.size.width * k, 0.5),
                                                   height: max(p.size.height * k, 0.5)),
                                      opacity: p.opacity, force: p.force,
-                                     azimuth: p.azimuth, altitude: p.altitude)
+                                     azimuth: p.azimuth, altitude: p.altitude,
+                                     secondaryScale: p.secondaryScale)
             }
         }
 

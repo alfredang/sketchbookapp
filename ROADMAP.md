@@ -94,7 +94,7 @@ Follow-ups:
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
 
-## 1.8 — Studio tools (build 22, in progress)
+## 1.8 — Studio tools (build 23, in review)
 
 Shipped in this build (all original implementations; generic feature names):
 - **Shape Snap** — hold the tool still for ~0.45 s before lifting and the finished stroke
@@ -109,6 +109,11 @@ Shipped in this build (all original implementations; generic feature names):
   taper and StreamLine defaults (`BrushDynamics`, `BrushType+Dynamics.swift`), applied on
   lift by `BrushDynamicsEngine` after smoothing and before effects. Fixes the pens all
   looking alike (Studio / Gel / Brush Pen were the same `.pen` ink at the same width).
+  Pencil grades 2H–6B use real point widths (2.5–9.5 pt; `.pencil` ink's minimum is
+  2.4 pt) and darker graphite; previews render the real pencil ink on a paper chip.
+  Pencil, crayon and watercolor strokes skip smoothing and dynamics
+  (`PKInk.keepsNativePoints`): rebuilding their points through `PKStrokePoint(...)` drops
+  PencilKit's hidden texture state and made a 6B line ~60% lighter after lift.
   Monoline, Technical Pen and Fineliner moved to `.pen` ink (`.monoline` renders faint
   grey at hairline widths and caps its width). Previews draw a pressure/speed-varying
   stroke through the same engine.

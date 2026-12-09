@@ -24,12 +24,16 @@ struct BrushSettingsView: View {
                 }
                 Section("Stroke") {
                     sliderRow("Opacity", value: $settings.opacity, range: 0.05...1)
-                    if !brush.isStamp {
+                    if !brush.isStamp && !brush.keepsNativePoints {
                         sliderRow("Stroke Smoothing", value: $settings.smoothing, range: 0...1)
                         sliderRow("Taper", value: $settings.taper, range: 0...1)
                     }
                 }
-                if !brush.isStamp {
+                if brush.keepsNativePoints {
+                    Section {} footer: {
+                        Text("This brush uses Apple Pencil's own pressure, tilt and grain, and keeps every stroke exactly as you draw it.")
+                    }
+                } else if !brush.isStamp {
                     Section {
                         sliderRow("Pressure → Size", value: optional(\.pressureSize, brush.dynamics.pressureSize),
                                   range: 0...1)

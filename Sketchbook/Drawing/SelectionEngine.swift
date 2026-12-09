@@ -256,7 +256,8 @@ enum SelectionEngine {
             let k = max(0.2, min(sqrt(det) * sqrt(abs(t.a * t.d - t.b * t.c)), 5))
             return PKStrokePoint(location: q, timeOffset: p.timeOffset,
                                  size: CGSize(width: p.size.width * k, height: p.size.height * k),
-                                 opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude)
+                                 opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude,
+                                 secondaryScale: p.secondaryScale)
         }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: pts, creationDate: stroke.path.creationDate))
     }

@@ -163,20 +163,21 @@ struct BrushPickerContent: View {
     }
 }
 
-/// Preview squiggle for a graphite pencil grade (darkness + width).
+/// Preview of a graphite pencil grade: drawn with the real pencil ink at the
+/// grade's actual width and darkness, on a paper chip so the dark grades stay
+/// readable in Dark Mode.
 struct PencilStrokePreview: View {
     let grade: PencilGrade
     var body: some View {
-        Canvas { ctx, size in
-            let midY = size.height / 2
-            var p = Path()
-            p.move(to: CGPoint(x: 6, y: midY))
-            p.addCurve(to: CGPoint(x: size.width - 6, y: midY),
-                       control1: CGPoint(x: size.width * 0.33, y: midY - size.height * 0.42),
-                       control2: CGPoint(x: size.width * 0.66, y: midY + size.height * 0.42))
-            ctx.stroke(p, with: .color(grade.color.opacity(0.8)),
-                       style: StrokeStyle(lineWidth: grade.width, lineCap: .round, lineJoin: .round))
+        GeometryReader { geo in
+            Image(uiImage: BrushPreviewRenderer.image(for: .pencil, color: UIColor(grade.color),
+                                                      size: CGSize(width: max(geo.size.width, 40),
+                                                                   height: max(geo.size.height, 20)),
+                                                      pointWidth: grade.pointWidth))
+                .resizable()
+                .frame(width: geo.size.width, height: geo.size.height)
         }
+        .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -206,13 +207,14 @@ enum BrushPreviewRenderer {
     static var lastStats: (Int, CGRect) = (0, .zero)
 
     static func image(for brush: BrushType, color: UIColor, size: CGSize,
-                      settings: BrushSettings? = nil) -> UIImage {
+                      settings: BrushSettings? = nil, pointWidth: CGFloat? = nil) -> UIImage {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         var key = "\(brush.rawValue)|\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255))|\(Int(size.width))x\(Int(size.height))"
         if let settings, let data = try? JSONEncoder().encode(settings) {
             key += "|" + data.base64EncodedString()
         }
+        if let pointWidth { key += "|w\(pointWidth)" }
         if let img = cache[key] { return img }
 
         // Squiggle across the cell (in preview points), drawn like a hand:
@@ -246,7 +248,7 @@ enum BrushPreviewRenderer {
             // pen previews thin and a bold one thick.
             let native = brush.nativeSizeRange
             let typical = native.lowerBound + 0.32 * (native.upperBound - native.lowerBound)
-            let width = max(min(typical * 1.1, h * 0.42), 1.8)
+            let width = pointWidth ?? max(min(typical * 1.1, h * 0.42), 1.8)
             var time = 0.0
             let points = pts.enumerated().map { i, p -> PKStrokePoint in
                 let phase = cos(CGFloat(i) / CGFloat(n) * .pi * 2)          // +1 down … −1 up

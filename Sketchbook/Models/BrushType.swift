@@ -109,6 +109,14 @@ struct BrushType: Identifiable, Hashable {
         return hi > lo + 0.1 ? lo...hi : valid
     }
 
+    /// Inverse of the size mapping in `tool(color:width:)`: the nominal slider
+    /// value that draws `points` wide (Brush Settings size limits ignored).
+    func nominalSize(forPoints points: CGFloat) -> CGFloat {
+        let r = nativeSizeRange
+        let t = max(0, min(1, (points - r.lowerBound) / max(r.upperBound - r.lowerBound, 0.01)))
+        return BrushType.sizeRange.lowerBound + t * (BrushType.sizeRange.upperBound - BrushType.sizeRange.lowerBound)
+    }
+
     /// How this brush responds to pressure, speed and jitter: the category's
     /// defaults with per-brush overrides (see `BrushType.dynamicsOverrides`).
     var dynamics: BrushDynamics {

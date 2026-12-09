@@ -155,7 +155,7 @@ enum StrokeEffects {
         return stroke.path.interpolatedPoints(by: .distance(3)).map { p in
             PKStrokePoint(location: p.location.applying(t), timeOffset: p.timeOffset,
                           size: p.size, opacity: p.opacity, force: p.force,
-                          azimuth: p.azimuth, altitude: p.altitude)
+                          azimuth: p.azimuth, altitude: p.altitude, secondaryScale: p.secondaryScale)
         }
     }
 
@@ -181,7 +181,8 @@ enum StrokeEffects {
     private static func offset(_ p: PKStrokePoint, by v: CGVector) -> PKStrokePoint {
         PKStrokePoint(location: CGPoint(x: p.location.x + v.dx, y: p.location.y + v.dy),
                       timeOffset: p.timeOffset, size: p.size, opacity: p.opacity,
-                      force: p.force, azimuth: p.azimuth, altitude: p.altitude)
+                      force: p.force, azimuth: p.azimuth, altitude: p.altitude,
+                      secondaryScale: p.secondaryScale)
     }
 
     /// Split into pieces of length `on` separated by `off` (canvas px).
@@ -219,7 +220,7 @@ enum StrokeEffects {
                           size: CGSize(width: max(p.size.width * widthScale, 0.6),
                                        height: max(p.size.height * widthScale, 0.6)),
                           opacity: p.opacity, force: p.force,
-                          azimuth: p.azimuth, altitude: p.altitude)
+                          azimuth: p.azimuth, altitude: p.altitude, secondaryScale: p.secondaryScale)
         }
         let path = PKStrokePath(controlPoints: scaled, creationDate: original.path.creationDate)
         return PKStroke(ink: PKInk(ink, color: color), path: path)

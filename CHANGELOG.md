@@ -2,6 +2,7 @@
 
 ## [1.8]
 - Pens and brushes now draw differently from one another. Each brush has its own size range and its own response to Apple Pencil pressure and drawing speed: Studio Pen swells and tapers, Gel Pen draws a bold even line with round ends, Brush Pen goes from hairline to bold and thins on fast strokes, Technical Pen is a crisp hairline, Monoline keeps an even width, and Fountain Pen follows its angled nib. Brush previews show each brush's real line.
+- Graphite pencils 2H to 6B are darker and clearly different: hard grades draw a fine grey line, soft grades a broad black one, and the pencil list previews show the real pencil line. Pencil, crayon and watercolor strokes keep exactly the width and darkness you drew when you lift the Apple Pencil.
 - Brush Settings adds Apple Pencil Pressure to Size and Pressure to Opacity, and Speed to Size, for every ink brush.
 - Shape Snap: at the end of a stroke, hold your finger or Apple Pencil still for half a second before lifting, and the stroke becomes a clean line, arc, circle, ellipse, rectangle, square, triangle or polygon in the same ink, colour and width. One undo step. Turn it off in the Actions menu.
 - Stroke Smoothing: strokes are smoothed when you lift, with stronger defaults for inking and calligraphy brushes. Set the amount per brush in Brush Settings.

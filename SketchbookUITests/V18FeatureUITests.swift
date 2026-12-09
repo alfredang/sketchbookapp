@@ -50,7 +50,12 @@ final class V18FeatureUITests: XCTestCase {
     }
 
     private func tapWhenHittable(_ app: XCUIApplication, _ e: XCUIElement, scrollIn container: XCUIElement? = nil) {
-        XCTAssertTrue(e.waitForExistence(timeout: 5), "missing \(e)")
+        // Form rows below the fold aren't created until scrolled to (iPhone).
+        var scrolls = 0
+        while !e.waitForExistence(timeout: scrolls == 0 ? 3 : 1) && scrolls < 6 {
+            (container ?? app).swipeUp(velocity: .slow); scrolls += 1
+        }
+        XCTAssertTrue(e.exists, "missing \(e)")
         var tries = 0
         while !e.isHittable && tries < 6 {
             (container ?? app).swipeUp(velocity: .slow); tries += 1
