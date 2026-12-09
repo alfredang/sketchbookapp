@@ -37,23 +37,34 @@ struct AdjustmentsPanel: View {
         Section(title) {
             ForEach(items) { adj in
                 NavigationLink(value: adj) {
-                    Label(adj.title, systemImage: adj.systemImage)
-                        .foregroundStyle(Theme.ink)
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(adj.title).foregroundStyle(Theme.ink)
+                            Text(adj.subtitle).font(.caption).foregroundStyle(Theme.mutedInk)
+                        }
+                    } icon: {
+                        Image(systemName: adj.systemImage).foregroundStyle(Theme.primary)
+                    }
                 }
+                .accessibilityLabel(adj.title)
+                .accessibilityHint(adj.subtitle)
             }
         }
     }
 }
 
-/// Slider page for one adjustment with a live before/after preview.
+/// Controls page for one adjustment with a live preview of the layer.
 struct AdjustmentDetail: View {
     @ObservedObject var vm: EditorViewModel
     let adjustment: SketchAdjustment
     var onApplied: () -> Void
 
+    @ObservedObject private var library = GradientLibrary.shared
     @State private var params: [String: Double] = [:]
     @State private var baseImage: UIImage?
     @State private var previewImage: UIImage?
+    @State private var showOriginal = false
+    @State private var editing: SketchGradient?
     /// Debounce so a fast slider drag doesn't queue dozens of CI renders.
     @State private var previewTask: Task<Void, Never>?
 
@@ -61,17 +72,34 @@ struct AdjustmentDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 preview
+                Text(adjustment.subtitle).font(.subheadline).foregroundStyle(Theme.mutedInk)
+                if adjustment.usesGradient { gradientLibrary }
                 controls
-                Button {
-                    vm.applyAdjustment(adjustment, params: params)
-                    onApplied()
-                } label: {
-                    Text("Apply")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(.white)
+                HStack(spacing: 10) {
+                    Button {
+                        params = adjustment.defaultParams
+                        refreshPreview()
+                    } label: {
+                        Text("Reset")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(Theme.ink)
+                    }
+                    Button {
+                        vm.applyAdjustment(adjustment, params: params,
+                                           gradient: adjustment.usesGradient ? library.selected : nil)
+                        onApplied()
+                    } label: {
+                        Text("Apply")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityIdentifier("applyAdjustment")
                 }
                 Text("Applies to the current layer. Use Undo to revert.")
                     .font(.caption).foregroundStyle(Theme.mutedInk)
@@ -86,41 +114,124 @@ struct AdjustmentDetail: View {
             baseImage = vm.adjustmentPreviewBase()
             refreshPreview()
         }
+        .onChange(of: library.selectedID) { _, _ in refreshPreview() }
+        .onChange(of: library.custom) { _, _ in refreshPreview() }
+        .sheet(item: $editing) { g in
+            GradientEditor(gradient: g) { saved in library.save(saved) }
+        }
     }
 
     private var preview: some View {
-        ZStack {
+        ZStack(alignment: .topTrailing) {
             CheckerboardBackground()
-            if let img = previewImage ?? baseImage {
+            if let img = showOriginal ? baseImage : (previewImage ?? baseImage) {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
             } else {
                 ProgressView()
             }
+            // Press and hold to compare with the original (Procreate: Preview).
+            Text(showOriginal ? "Original" : "Hold to compare")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(8)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 220)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.ink.opacity(0.1), lineWidth: 1))
+        .onLongPressGesture(minimumDuration: 0.15, perform: {}, onPressingChanged: { showOriginal = $0 })
+        .accessibilityLabel("Adjustment preview")
+    }
+
+    /// Procreate's Gradient Library: swipe through presets; tap to apply,
+    /// + to make your own; touch and hold your own to edit or delete.
+    private var gradientLibrary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Gradient Library").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Text(library.selected.name).font(.subheadline).foregroundStyle(Theme.mutedInk)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    Button {
+                        editing = SketchGradient(name: "My Gradient", stops: library.selected.stops, isCustom: true)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.headline)
+                                .frame(width: 64, height: 40)
+                                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Theme.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                            Text("New").font(.caption2).foregroundStyle(Theme.mutedInk)
+                        }
+                    }
+                    .accessibilityLabel("New gradient")
+                    ForEach(library.all) { g in
+                        let selected = g.id == library.selected.id
+                        VStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(g.linear)
+                                .frame(width: 64, height: 40)
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(selected ? Theme.primary : Theme.ink.opacity(0.12),
+                                            lineWidth: selected ? 3 : 1))
+                            Text(g.name).font(.caption2).lineLimit(1)
+                                .foregroundStyle(selected ? Theme.primary : Theme.mutedInk)
+                                .frame(width: 64)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { library.selectedID = g.id; Haptics.select() }
+                        .contextMenu {
+                            Button { editing = g.isCustom ? g : SketchGradient(name: g.name + " Copy", stops: g.stops, isCustom: true) } label: {
+                                Label(g.isCustom ? "Edit" : "Duplicate & Edit", systemImage: "slider.horizontal.3")
+                            }
+                            if g.isCustom {
+                                Button(role: .destructive) { library.delete(g) } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                        .accessibilityElement()
+                        .accessibilityLabel("Gradient \(g.name)")
+                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { library.selectedID = g.id }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var controls: some View {
         VStack(spacing: 14) {
-            ForEach(adjustment.parameters) { param in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+            ForEach(adjustment.parameters.filter { adjustment.isVisible($0, params) }) { param in
+                if let options = param.options {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(param.label).font(.subheadline).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Text(valueLabel(param))
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Theme.mutedInk)
+                        Picker(param.label, selection: modeBinding(param)) {
+                            ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    if param.options != nil {
-                        Slider(value: binding(param), in: param.range, step: 1)
-                    } else {
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(param.label).font(.subheadline).foregroundStyle(Theme.ink)
+                            Spacer()
+                            Text(valueLabel(param))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Theme.mutedInk)
+                        }
                         Slider(value: binding(param), in: param.range)
+                            .accessibilityLabel(param.label)
                     }
                 }
             }
@@ -131,12 +242,9 @@ struct AdjustmentDetail: View {
 
     private func valueLabel(_ param: AdjustmentParam) -> String {
         let v = params[param.key] ?? param.initial
-        if let options = param.options {
-            return options[max(0, min(options.count - 1, Int(v.rounded())))]
-        }
         let text = param.range.upperBound - param.range.lowerBound <= 4
             ? String(format: "%.2f", v)
-            : String(Int(v))
+            : String(Int(v.rounded()))
         return text + param.unit
     }
 
@@ -145,17 +253,110 @@ struct AdjustmentDetail: View {
                 set: { params[param.key] = $0; refreshPreview() })
     }
 
+    private func modeBinding(_ param: AdjustmentParam) -> Binding<Int> {
+        Binding(get: { Int((params[param.key] ?? param.initial).rounded()) },
+                set: { params[param.key] = Double($0); refreshPreview() })
+    }
+
     private func refreshPreview() {
         guard let base = baseImage else { return }
         let adj = adjustment
         let p = params
+        let gradient = adj.usesGradient ? library.selected : nil
+        // Pixel values are in canvas pixels; the preview is smaller.
+        let scale = base.size.width * base.scale / max(vm.document.canvasSize.width, 1)
         previewTask?.cancel()
         previewTask = Task {
             let img = await Task.detached(priority: .userInitiated) {
-                AdjustmentEngine.apply(adj, to: base, params: p)
+                AdjustmentEngine.apply(adj, to: base, params: p, gradient: gradient, pixelScale: scale)
             }.value
             if !Task.isCancelled { previewImage = img }
         }
+    }
+}
+
+/// Make or edit a gradient (Procreate: 2–12 colour points). Tap the bar to
+/// add a point, drag a point to move it, tap a point to recolour it.
+struct GradientEditor: View {
+    @State var gradient: SketchGradient
+    var onSave: (SketchGradient) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = 0
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Gradient name", text: $gradient.name)
+                }
+                Section {
+                    GeometryReader { geo in
+                        let w = geo.size.width
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(gradient.linear)
+                                .frame(height: 44)
+                                .contentShape(Rectangle())
+                                .onTapGesture { p in addStop(at: Double(p.x / max(w, 1))) }
+                            ForEach(gradient.stops.indices, id: \.self) { i in
+                                let s = gradient.stops[i]
+                                Circle()
+                                    .fill(Color(uiColor: s.color))
+                                    .frame(width: 26, height: 26)
+                                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                                    .overlay(Circle().stroke(i == selected ? Theme.primary : .black.opacity(0.3),
+                                                             lineWidth: i == selected ? 2.5 : 1).padding(-2))
+                                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                                    .position(x: CGFloat(s.location) * w, y: 66)
+                                    .gesture(DragGesture(minimumDistance: 0)
+                                        .onChanged { g in
+                                            selected = i
+                                            gradient.stops[i].location = Double(min(max(g.location.x / max(w, 1), 0), 1))
+                                        })
+                                    .accessibilityLabel("Colour point \(i + 1)")
+                            }
+                        }
+                    }
+                    .frame(height: 84)
+                    .padding(.horizontal, 13)
+                } header: {
+                    Text("Colours")
+                } footer: {
+                    Text("Left = shadows, right = highlights. Tap the bar to add a colour point (up to \(SketchGradient.maxStops)); drag a point to move it.")
+                }
+                if gradient.stops.indices.contains(selected) {
+                    Section("Selected Point") {
+                        ColorPicker("Colour", selection: Binding(
+                            get: { Color(uiColor: gradient.stops[selected].color) },
+                            set: { gradient.stops[selected].hex = UIColor($0).hexString }), supportsOpacity: false)
+                        Button(role: .destructive) {
+                            gradient.stops.remove(at: selected)
+                            selected = max(0, selected - 1)
+                        } label: {
+                            Label("Delete Point", systemImage: "trash")
+                        }
+                        .disabled(gradient.stops.count <= 2)
+                    }
+                }
+            }
+            .navigationTitle(gradient.isCustom ? "Edit Gradient" : "New Gradient")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { onSave(gradient); dismiss() }
+                        .disabled(gradient.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func addStop(at t: Double) {
+        guard gradient.stops.count < SketchGradient.maxStops else { return }
+        gradient.stops.append(.init(location: t, hex: gradient.color(at: t).hexString))
+        selected = gradient.stops.count - 1
+        Haptics.select()
     }
 }
 

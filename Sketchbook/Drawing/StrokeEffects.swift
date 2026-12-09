@@ -222,7 +222,7 @@ enum StrokeEffects {
                           opacity: p.opacity, force: p.force,
                           azimuth: p.azimuth, altitude: p.altitude, secondaryScale: p.secondaryScale)
         }
-        let path = PKStrokePath(controlPoints: scaled, creationDate: original.path.creationDate)
-        return PKStroke(ink: PKInk(ink, color: color), path: path)
+        return PKStroke.rebuilt(ink: PKInk(ink, color: color), points: scaled,
+                                creationDate: original.path.creationDate)
     }
 }

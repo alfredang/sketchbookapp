@@ -41,6 +41,36 @@ extension PKInk {
     }
 }
 
+extension PKStroke {
+    /// Width and opacity factors that make a stroke built from NEW points of a
+    /// textured ink (pencil / crayon / watercolor) cover the same area as the
+    /// stroke PencilKit drew. Measured with the DEBUG probe: a rebuilt copy
+    /// covers ~68% of the original's pixels; 1.4× width restores the coverage,
+    /// 0.92× opacity keeps the total ink within a few percent.
+    static let texturedRebuildWidth: CGFloat = 1.4
+    static let texturedRebuildOpacity: CGFloat = 0.92
+
+    /// A stroke from freshly built points. Use this, not `PKStroke(ink:path:)`,
+    /// whenever the points come from `PKStrokePoint(...)`: for textured inks it
+    /// compensates the thinning the public initializer causes (Shape Snap,
+    /// perspective distort, brush-effect copies).
+    static func rebuilt(ink: PKInk, points: [PKStrokePoint], creationDate: Date,
+                        transform: CGAffineTransform = .identity, mask: UIBezierPath? = nil) -> PKStroke {
+        var pts = points
+        if ink.keepsNativePoints {
+            let k = texturedRebuildWidth, o = texturedRebuildOpacity
+            pts = points.map { p in
+                PKStrokePoint(location: p.location, timeOffset: p.timeOffset,
+                              size: CGSize(width: p.size.width * k, height: p.size.height * k),
+                              opacity: p.opacity * o, force: p.force, azimuth: p.azimuth,
+                              altitude: p.altitude, secondaryScale: p.secondaryScale)
+            }
+        }
+        return PKStroke(ink: ink, path: PKStrokePath(controlPoints: pts, creationDate: creationDate),
+                        transform: transform, mask: mask)
+    }
+}
+
 enum BrushDynamicsEngine {
 
     /// Rewrite each point's width and opacity from pressure, speed, jitter

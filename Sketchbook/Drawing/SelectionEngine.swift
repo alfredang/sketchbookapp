@@ -259,7 +259,7 @@ enum SelectionEngine {
                                  opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude,
                                  secondaryScale: p.secondaryScale)
         }
-        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: pts, creationDate: stroke.path.creationDate))
+        return PKStroke.rebuilt(ink: stroke.ink, points: pts, creationDate: stroke.path.creationDate)
     }
 
     /// Transform a full-canvas raster image (whole-layer transforms).

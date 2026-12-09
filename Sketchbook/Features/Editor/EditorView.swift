@@ -77,12 +77,12 @@ struct EditorView: View {
                 }
             }
             VStack(spacing: 0) {
-                topBar
+                Deferred { topBar }
                 Divider()
-                canvasArea
+                Deferred { canvasArea }
                     .background(Theme.background)
-                    .overlay(alignment: .bottom) { pageControl }
-                    .overlay(alignment: .leading) { brushSidebar }
+                    .overlay(alignment: .bottom) { Deferred { pageControl } }
+                    .overlay(alignment: .leading) { Deferred { brushSidebar } }
             }
             // iPad: docked, collapsible, tabbed inspector on the right.
             if isRegular {
@@ -266,7 +266,7 @@ struct EditorView: View {
                 Label("Delete All Pages", systemImage: "trash.slash")
             }
         } label: {
-            Image(systemName: "square.stack.3d.up")
+            Image(systemName: "doc.on.doc")
         }
         .accessibilityIdentifier("pagesMenu")
         .accessibilityLabel("Pages")
@@ -312,11 +312,11 @@ struct EditorView: View {
                     Divider().frame(height: 28)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 4) {
-                            leadingTools
+                            Deferred { leadingTools }
                             Spacer(minLength: 16)
-                            trailingTools
+                            Deferred { trailingTools }
                         }
-                        toolStrip
+                        Deferred { toolStrip }
                     }
                 }
             } else {
@@ -326,16 +326,16 @@ struct EditorView: View {
                     HStack(spacing: 4) {
                         backButton
                         Divider().frame(height: 28)
-                        leadingTools
+                        Deferred { leadingTools }
                         Spacer(minLength: 0)
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 2) {
                             Spacer(minLength: 0)
-                            trailingTools
+                            Deferred { trailingTools }
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 2) { trailingTools }
+                            HStack(spacing: 2) { Deferred { trailingTools } }
                         }
                     }
                 }
@@ -351,9 +351,9 @@ struct EditorView: View {
     private var toolStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                leadingTools
+                Deferred { leadingTools }
                 Divider().frame(height: 28)
-                trailingTools
+                Deferred { trailingTools }
             }
             .padding(.horizontal, 2)
         }
@@ -380,7 +380,8 @@ struct EditorView: View {
     /// Left cluster: actions, adjustments, selection, transform, guides.
     @ViewBuilder
     private var leadingTools: some View {
-        overflowMenu
+        Deferred { overflowMenu }
+        ShareMenuButton(vm: vm)
         iconButton("wand.and.stars", label: "Adjustments") {
             openPicker(.adjust) { showAdjustments = true }
         }
@@ -397,10 +398,17 @@ struct EditorView: View {
         shapesButton
         fillButton
         fingerDrawingButton
-        iconButton("square.3.layers.3d", label: "Layers") {
-            openPicker(.layers) { showLayers = true }
+        if isRegular {
+            // iPad: Layers lives in the side panel's tab strip (it sat right
+            // under this button as a second, identical icon), so the bar
+            // carries a brush-size dropdown here instead.
+            Deferred { sizeMenuButton }
+        } else {
+            iconButton("square.3.layers.3d", label: "Layers") {
+                openPicker(.layers) { showLayers = true }
+            }
         }
-        colorButton
+        Deferred { colorButton }
     }
 
     /// Current colour. Tap: colour panel. Drag onto the canvas and release:
@@ -462,39 +470,70 @@ struct EditorView: View {
         .allowsHitTesting(false)
     }
 
-    /// Floating left sidebar (Procreate layout): brush size on top, a modify
-    /// square, opacity below, then undo / redo. Size follows the eraser when
-    /// the eraser is the active tool.
+    /// Floating left sidebar (Procreate layout): brush SIZE on top, the
+    /// eyedropper, brush OPACITY below, then undo / redo. Each slider is
+    /// titled, shows its value, and previews the dab while dragging. Size
+    /// follows the eraser when the eraser is the active tool.
     private var brushSidebar: some View {
-        VStack(spacing: 10) {
-            VerticalSlider(value: vm.toolMode == .erase
+        let erasing = vm.toolMode == .erase
+        let sizeValue = erasing ? Double(vm.eraseWidth) : Double(vm.width)
+        return VStack(spacing: 6) {
+            sidebarTitle(erasing ? "Eraser" : "Size", icon: "circle.circle")
+            VerticalSlider(value: erasing
                                 ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
                                 : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) }),
-                           range: vm.toolMode == .erase ? 4...120 : 1...60,
-                           label: "Size")
-                .frame(height: isRegular ? 170 : 120)
-            // Modify square: tap = size options; touch and hold = eyedropper
-            // (then touch the canvas to sample).
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(vm.eyedropperArmed ? Theme.primary : Theme.ink.opacity(0.6), lineWidth: 1.5)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(vm.eyedropperArmed ? Theme.primary.opacity(0.25) : .clear))
-                .frame(width: 18, height: 18)
-                .frame(width: 36, height: 30)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if vm.eyedropperArmed { vm.eyedropperArmed = false } else { showWidth.toggle() }
+                           range: erasing ? 4...120 : 1...60,
+                           label: erasing ? "Eraser size" : "Brush size slider",
+                           valueText: "\(Int(sizeValue.rounded())) pt") {
+                let d = min(max(sizeValue, 2), 56)
+                Circle()
+                    .fill(erasing ? Theme.ink.opacity(0.15) : vm.color)
+                    .overlay(Circle().stroke(Theme.ink.opacity(0.35), lineWidth: erasing ? 1.5 : 0))
+                    .frame(width: d, height: d)
+            }
+            .frame(height: isRegular ? 150 : 104)
+            // The value doubles as the size-options button.
+            Button { showWidth.toggle() } label: {
+                Text("\(Int(sizeValue.rounded()))")
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .frame(width: 40, height: 22)
+                    .background(Theme.ink.opacity(0.06), in: Capsule())
+            }
+            .accessibilityLabel("Size options")
+            .accessibilityValue("\(Int(sizeValue.rounded())) points")
+            .popover(isPresented: $showWidth) { widthPopover.presentationCompactAdaptation(.popover) }
+
+            // Eyedropper (Procreate's modify button): tap, then touch the canvas.
+            Button {
+                if vm.eyedropperArmed { vm.eyedropperArmed = false } else { armEyedropper() }
+            } label: {
+                Image(systemName: "eyedropper")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(vm.eyedropperArmed ? .white : Theme.ink)
+                    .frame(width: 34, height: 30)
+                    .background(vm.eyedropperArmed ? Theme.primary : Theme.ink.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .padding(.vertical, 2)
+            .accessibilityLabel("Eyedropper")
+            .accessibilityIdentifier("sidebarEyedropper")
+
+            sidebarTitle("Opacity", icon: "circle.lefthalf.filled")
+            VerticalSlider(value: $vm.brushOpacity, range: 0.05...1, label: "Brush opacity",
+                           valueText: "\(Int((vm.brushOpacity * 100).rounded()))%") {
+                ZStack {
+                    CheckerboardBackground()
+                    vm.color.opacity(vm.brushOpacity)
                 }
-                .onLongPressGesture(minimumDuration: 0.4) { armEyedropper() }
-                .accessibilityElement()
-                .accessibilityLabel("Size options")
-                .accessibilityHint("Touch and hold for the eyedropper")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { showWidth.toggle() }
-                .accessibilityAction(named: "Eyedropper") { armEyedropper() }
-                .popover(isPresented: $showWidth) { widthPopover.presentationCompactAdaptation(.popover) }
-            VerticalSlider(value: $vm.brushOpacity, range: 0.05...1, label: "Opacity")
-                .frame(height: isRegular ? 170 : 120)
+                .frame(width: 40, height: 40)
+                .clipShape(Circle())
+            }
+            .frame(height: isRegular ? 150 : 104)
+            Text("\(Int((vm.brushOpacity * 100).rounded()))%")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 40, height: 22)
+                .accessibilityHidden(true)
             Divider().frame(width: 26)
             Button { vm.undo() } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 34)
@@ -509,11 +548,71 @@ struct EditorView: View {
         }
         .font(.body)
         .foregroundStyle(Theme.ink)
-        .padding(.vertical, 12).padding(.horizontal, 6)
+        .padding(.vertical, 10).padding(.horizontal, 5)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink.opacity(0.08)))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .padding(.leading, 8)
+    }
+
+    /// Small icon + caption heading a sidebar slider.
+    private func sidebarTitle(_ title: String, icon: String) -> some View {
+        VStack(spacing: 1) {
+            Image(systemName: icon).font(.caption2.weight(.semibold))
+            Text(title.uppercased())
+                .font(.system(size: 8.5, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(Theme.mutedInk)
+        .frame(width: 44)
+        .accessibilityHidden(true)
+    }
+
+    /// iPad top-bar brush-size dropdown: the current size with a dot preview;
+    /// pick a preset or open the size options.
+    private var sizeMenuButton: some View {
+        let erasing = vm.toolMode == .erase
+        let current = erasing ? Double(vm.eraseWidth) : Double(vm.width)
+        let presets: [Double] = erasing ? [4, 8, 16, 24, 40, 60, 90, 120]
+                                        : [1, 2, 3, 5, 8, 12, 16, 24, 32, 45, 60]
+        return Menu {
+            Section(erasing ? "Eraser Size" : "Brush Size") {
+                ForEach(presets, id: \.self) { p in
+                    Button {
+                        if erasing { vm.eraseWidth = CGFloat(p) } else { vm.width = CGFloat(p) }
+                        Haptics.select()
+                    } label: {
+                        if abs(p - current) < 0.5 {
+                            Label("\(Int(p)) pt", systemImage: "checkmark")
+                        } else {
+                            Text("\(Int(p)) pt")
+                        }
+                    }
+                }
+            }
+            Button { showWidth = true } label: {
+                Label("Custom Size…", systemImage: "slider.horizontal.3")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Theme.ink)
+                    .frame(width: max(4, min(current * 0.45, 18)), height: max(4, min(current * 0.45, 18)))
+                    .frame(width: 18, height: 18)
+                Text("\(Int(current.rounded()))")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .help(erasing ? "Eraser size" : "Brush size")
+        .accessibilityLabel(erasing ? "Eraser size" : "Brush size")
+        .accessibilityValue("\(Int(current.rounded())) points")
+        .accessibilityIdentifier("sizeMenu")
     }
 
     private func armEyedropper() {
@@ -725,13 +824,13 @@ struct EditorView: View {
                       systemImage: vm.shapeSnapEnabled ? "checkmark.circle" : "circle")
             }
             Divider()
-            guidesMenuContent
+            Deferred { guidesMenuContent }
             Divider()
             Button { vm.setFingerDrawing(!vm.fingerDrawingEnabled) } label: {
                 Label(vm.fingerDrawingEnabled ? "Finger Drawing: On" : "Finger Drawing: Off",
                       systemImage: vm.fingerDrawingEnabled ? "hand.draw.fill" : "hand.draw")
             }
-            orientationMenuContent
+            Deferred { orientationMenuContent }
             Menu {
                 Button { photoTarget = .insert; showPhotoPicker = true } label: {
                     Label("Insert a Photo", systemImage: "photo")
@@ -1226,6 +1325,17 @@ struct EditorView: View {
 }
 
 /// Identifiable wrapper so we can present AR via `fullScreenCover(item:)`.
+/// Builds its content in its own body evaluation instead of inline in the
+/// parent's. EditorView's computed sub-views otherwise nest into one deep
+/// chain of very large stack frames (Debug builds): on a device's 1 MB main
+/// thread stack that overflowed when the editor opened (1.9 build 24), while
+/// the simulator's larger stack hid it. Wrap heavy sub-trees in this.
+struct Deferred<Content: View>: View {
+    let content: () -> Content
+    init(@ViewBuilder _ content: @escaping () -> Content) { self.content = content }
+    var body: some View { content() }
+}
+
 struct ARImageBox: Identifiable {
     let id = UUID()
     let image: UIImage
@@ -1255,10 +1365,15 @@ struct SymmetryGuides: View {
 }
 
 /// Procreate-style vertical slider for the left sidebar (drag up = more).
-struct VerticalSlider: View {
+/// While dragging, a bubble beside it previews the result (dab size or ink
+/// opacity) with the exact value.
+struct VerticalSlider<Preview: View>: View {
     @Binding var value: Double
     var range: ClosedRange<Double>
     var label: String
+    var valueText: String
+    @ViewBuilder var preview: () -> Preview
+    @State private var dragging = false
 
     var body: some View {
         GeometryReader { geo in
@@ -1274,17 +1389,39 @@ struct VerticalSlider: View {
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                     .offset(y: -(h - 16) * t)
             }
-            .frame(width: 36, height: h)
+            .frame(width: 44, height: h)
+            .overlay(alignment: .bottomLeading) {
+                if dragging {
+                    HStack(spacing: 8) {
+                        preview()
+                            .frame(width: 56, height: 56)
+                        Text(valueText)
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(Theme.ink)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    .fixedSize()
+                    .offset(x: 58, y: -(h - 16) * t + 20)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let f = 1 - min(max(g.location.y / h, 0), 1)
-                value = range.lowerBound + f * (range.upperBound - range.lowerBound)
-            })
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    if !dragging { withAnimation(.easeOut(duration: 0.12)) { dragging = true } }
+                    let f = 1 - min(max(g.location.y / h, 0), 1)
+                    value = range.lowerBound + f * (range.upperBound - range.lowerBound)
+                }
+                .onEnded { _ in withAnimation(.easeIn(duration: 0.2)) { dragging = false } })
         }
-        .frame(width: 36)
+        .frame(width: 44)
+        .zIndex(dragging ? 1 : 0)
         .accessibilityElement()
         .accessibilityLabel(label)
-        .accessibilityValue("\(Int((value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100)) percent")
+        .accessibilityValue(valueText)
         .accessibilityAdjustableAction { dir in
             let step = (range.upperBound - range.lowerBound) / 20
             value = min(range.upperBound, max(range.lowerBound, value + (dir == .increment ? step : -step)))

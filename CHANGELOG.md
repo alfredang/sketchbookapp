@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9]
+- Pencil, crayon and watercolor strokes now keep their width and darkness every time, including strokes that Shape Snap turns into a clean shape and strokes you move, scale or transform with Selection.
+- Gradient Map and new Gradient Fill: pick from 16 built-in gradients (Sunset, Mystic, Noir, Venice, Moonlight, Ocean, Neon, Forest and more) or make your own. Tap the gradient bar to add a colour point, drag points to move them, and save your gradients to your library. Gradient Fill paints a linear, radial or angular gradient over your artwork or the whole layer.
+- More adjustments with more control: Noise (Grain, Clouds, Billows, Ridges), Bloom, Glitch (Artifact, Wave, Signal, Diverge), Halftone (Full Colour, Screen Print, Newspaper), Chromatic Aberration (Displacement or Perspective), Liquify (Twirl, Pinch, Expand, Crystals, Vortex) and Clone, plus Colour Balance, Curves, Gaussian, Motion and Perspective Blur and Sharpen. Each adjustment says what it does, and you can touch and hold the preview to compare with the original.
+- Share: a new Share button in the top bar posts your artwork or a time-lapse video of how you drew it to Instagram, or shares it as PNG, JPEG, a PDF of all pages, or a 30-second or full-length time-lapse video.
+- The left sidebar is clearer: it is labelled Size and Opacity, shows a preview of the brush size and opacity while you drag, and has its own Eyedropper button.
+- On iPad the top bar has a brush size menu with preset sizes in place of the second Layers button. Layers stay in the side panel.
+
 ## [1.8]
 - Pens and brushes now draw differently from one another. Each brush has its own size range and its own response to Apple Pencil pressure and drawing speed: Studio Pen swells and tapers, Gel Pen draws a bold even line with round ends, Brush Pen goes from hairline to bold and thins on fast strokes, Technical Pen is a crisp hairline, Monoline keeps an even width, and Fountain Pen follows its angled nib. Brush previews show each brush's real line.
 - Graphite pencils 2H to 6B are darker and clearly different: hard grades draw a fine grey line, soft grades a broad black one, and the pencil list previews show the real pencil line. Pencil, crayon and watercolor strokes keep exactly the width and darkness you drew when you lift the Apple Pencil.

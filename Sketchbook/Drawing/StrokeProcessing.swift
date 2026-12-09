@@ -74,8 +74,7 @@ enum StrokeProcessing {
                                  opacity: opacity, force: force, azimuth: azimuth, altitude: altitude,
                                  secondaryScale: secondaryScale)
         }
-        return PKStroke(ink: original.ink,
-                        path: PKStrokePath(controlPoints: cps, creationDate: original.path.creationDate))
+        return PKStroke.rebuilt(ink: original.ink, points: cps, creationDate: original.path.creationDate)
     }
 
     // MARK: - Stroke Smoothing + taper

@@ -109,12 +109,35 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
 - Colour swatches use `swatchTap` (shape + `onTapGesture` + button trait), not small
   plain-style `Button`s in a grid: those got overlapping hit areas on iPad and a tap picked
   the right-hand neighbour.
+- **Rebuilt textured strokes** (1.9): when you must construct points for pencil / crayon /
+  watercolor ink (Shape Snap, projective selection transforms, effects), build the stroke
+  with `PKStroke.rebuilt(ink:points:creationDate:…)`, never `PKStroke(ink:path:)` directly —
+  it applies the measured size/opacity compensation for the texture state PencilKit drops.
+- **Adjustments** (1.9): recombine split colour planes with `CIMaximumCompositing`, not
+  addition (additive recombination shifted hues: orange → yellow). Check every adjustment
+  and mode on the DEBUG contact sheet (`SIMCTL_CHILD_ADJUST_SHEET_PATH=<png>`).
+- **Top bar** (1.9): on iPad the trailing tools show the brush size menu (`sizeMenu`);
+  Layers lives in the side panel. UI tests open it with `openLayers(app)`
+  (`UITestHelpers.swift`), which shows the panel first if needed.
+- **Share** (1.9): `Features/Share` commits any pending shape / selection and saves before
+  exporting. Instagram needs `LSApplicationQueriesSchemes` [instagram] and
+  `NSPhotoLibraryAddUsageDescription` in `App/Info.plist`.
+- **EditorView stack depth** (1.9 build 25): `EditorView`'s computed `some View` properties
+  nest into one call chain of huge Debug-build stack frames. In 1.9 build 24 that overflowed
+  the device's main-thread stack the moment the editor opened (simulators have a larger stack
+  and all UI tests passed). Wrap heavy sub-trees in `Deferred { … }` (bottom of
+  `EditorView.swift`) and, after any editor UI change, smoke-test on a real device:
+  `xcrun devicectl device process launch --device <udid> --terminate-existing
+  --environment-variables '{"SKETCH_OPEN":"1"}' com.tertiaryinfotech.sketchbookapp`, then
+  confirm the process is alive and no new `Sketchbook-*.ips` appears under
+  `devicectl device info files --domain-type systemCrashLogs`.
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 
 ## Follow-ups / future work
 
-See **[ROADMAP.md](ROADMAP.md)** for the tracked backlog. **1.5** (in review) fixed the
+See **[ROADMAP.md](ROADMAP.md)** for the tracked backlog. **1.9** (build 24) adds gradients,
+more adjustments and sharing. **1.5** fixed the
 layer/zoom registration, dark-mode adjustment wipe, pull-to-flip/create pages, and shipped
 vector-shape colour fills, layer thumbnails and the fill colour dialog. Update ROADMAP.md
 as items are completed or added.

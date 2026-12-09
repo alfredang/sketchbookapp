@@ -46,6 +46,12 @@
     </array>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Import a reference photo to trace and overlay while you sketch.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save your artwork or its time-lapse video to Photos so you can post it to Instagram.</string>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>instagram</string>
+    </array>
     <key>NSCameraUsageDescription</key>
     <string>Place your finished sketch into the real world as an AR effect using the camera.</string>
     <key>UISupportedInterfaceOrientations</key>

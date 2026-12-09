@@ -42,7 +42,7 @@ final class BrushLibraryUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled, "brush strokes should be undoable")
         shot("03-drawn-brushes")
 
-        app.buttons["Layers"].firstMatch.tap()
+        openLayers(app)
         sleep(1)
         let options = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Layer options'")).firstMatch
         XCTAssertTrue(options.waitForExistence(timeout: 5))

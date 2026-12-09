@@ -27,13 +27,15 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 🔍 **Pinch to zoom** | Two-finger pinch (1×–5×) — **all layers zoom & pan together**; double-tap to reset |
 | 🤌 **Quick gestures** | Two-finger tap = undo, three-finger tap = redo (Procreate-style) |
 | 📱 **iPad side panel** | Collapsible, tabbed inspector (Brushes / Shapes / Adjustments / Color / Layers) — pickers open here, never over the canvas |
-| 📏 **Adjustable size** | Brush & eraser size sliders with an opacity sidebar on the canvas edge |
+| 📏 **Size & opacity** | Labelled Size / Opacity sidebar on the canvas edge with a live size and opacity preview and an Eyedropper button; iPad top bar has a brush size menu with presets |
 | 🎨 **Colour panel** | Disc, Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
 | 🧽 **Eraser** | Bitmap eraser with adjustable size + live preview |
 | 🪢 **Selection & Transform** | Freehand / Rectangle / Ellipse selection with Invert; move, scale, rotate; Freeform / Uniform / Distort, flip, rotate 45° |
 | ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits |
-| 🎚️ **Adjustments** | Live-preview HSB, Colour Balance, Curves, Gradient Map, Gaussian / Motion / Perspective Blur, Noise, Sharpen, Bloom, Glitch, Liquify, Halftone, Chromatic Aberration |
+| 🎚️ **Adjustments** | Live preview (hold to compare): HSB, Colour Balance, Curves, Gradient Map, Gradient Fill, Gaussian / Motion / Perspective Blur, Noise (Grain / Clouds / Billows / Ridges), Sharpen, Bloom, Glitch, Halftone, Chromatic Aberration, Liquify (Twirl / Pinch / Expand / Crystals / Vortex), Clone — each with a one-line description |
+| 🌈 **Gradient library** | 16 built-in gradients plus your own: tap the bar to add colour points, drag to move them, save to the library; used by Gradient Map and Gradient Fill (linear / radial / angular) |
+| 📤 **Share** | Post the artwork or a time-lapse video to **Instagram**, or share PNG, JPEG, a PDF of all pages, or a 30 s / full-length time-lapse MP4 |
 | 🎨 **Filter effects** | Mono, Sepia, Vibrant, Invert, Comic, Soft Blur |
 | 🖌️ **Painting styles** | Oil, Watercolor, Pointillism, Mosaic (Core Image) |
 | 🗂️ **Layers** | Live thumbnails, add / duplicate / reorder / lock / hide / rename, **17 blend modes**, opacity, clipping masks, **Alpha Lock**, Fill Reference, Merge Down, groups |

@@ -9,6 +9,7 @@ struct SketchbookApp: App {
         #if DEBUG
         BrushContactSheet.writeIfRequested()
         StrokeLabSheet.writeIfRequested()
+        AdjustmentContactSheet.writeIfRequested()
         #endif
     }
 

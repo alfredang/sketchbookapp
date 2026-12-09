@@ -945,13 +945,14 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Adjustments (apply to active layer, undoable)
 
-    func applyAdjustment(_ adjustment: SketchAdjustment, params: [String: Double]) {
+    func applyAdjustment(_ adjustment: SketchAdjustment, params: [String: Double],
+                         gradient: SketchGradient? = nil) {
         guard document.layers.indices.contains(activeIndex),
               !document.layers[activeIndex].isLocked else { return }
         snapshot()
         let size = document.canvasSize
         let rendered = LayerCompositor.renderLayer(document.layers[activeIndex], size: size, scale: 1)
-        let adjusted = AdjustmentEngine.apply(adjustment, to: rendered, params: params)
+        let adjusted = AdjustmentEngine.apply(adjustment, to: rendered, params: params, gradient: gradient)
         document.layers[activeIndex].imageData = adjusted.pngData()
         document.layers[activeIndex].drawing = PKDrawing() // baked into the image
         invalidateLayerImage(document.layers[activeIndex].id)

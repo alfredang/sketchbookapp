@@ -248,10 +248,8 @@ final class V18FeatureUITests: XCTestCase {
         }
         setColour(app, hex: "1E88E5")
 
-        // Sidebar route: Size options → Eyedropper, then touch the canvas.
-        app.buttons["Size options"].firstMatch.tap()
-        sleep(1)
-        let eye = app.buttons["Eyedropper"].firstMatch
+        // Sidebar route: the Eyedropper button, then touch the canvas.
+        let eye = app.buttons["sidebarEyedropper"].firstMatch
         XCTAssertTrue(eye.waitForExistence(timeout: 3))
         eye.tap()
         sleep(1)
@@ -310,7 +308,7 @@ final class V18FeatureUITests: XCTestCase {
         drag(app, from: (0.2, 0.45), to: (0.8, 0.45))
         drag(app, from: (0.2, 0.48), to: (0.8, 0.48))
         // Alpha Lock via Layer Options.
-        app.buttons["Layers"].firstMatch.tap()
+        openLayers(app)
         sleep(1)
         let options = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Layer options'")).firstMatch
         XCTAssertTrue(options.waitForExistence(timeout: 5))
@@ -337,7 +335,7 @@ final class V18FeatureUITests: XCTestCase {
         XCTAssertTrue(off.0 > 200 && off.1 > 200 && off.2 > 200, "alpha-locked paint leaked: \(off)")
 
         // Duplicate the layer from its row menu, then mark the copy as Fill Reference.
-        app.buttons["Layers"].firstMatch.tap()
+        openLayers(app)
         sleep(1)
         let more = app.buttons["More for Layer 1"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5))
@@ -487,7 +485,7 @@ final class V18FeatureUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(undoEnabled(app))
         // Edit from the layers list.
-        app.buttons["Layers"].firstMatch.tap()
+        openLayers(app)
         sleep(1)
         let more = app.buttons["More for Text: Hello Studio"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "text layer missing")
@@ -509,9 +507,13 @@ final class V18FeatureUITests: XCTestCase {
 
     func testToolbarControlsOnScreen() {
         let app = launchNewSketch()
-        let labels = ["Back", "More options", "Adjustments", "Select", "Transform", "Grid",
-                      "Brushes", "Eraser", "Shapes", "Fill", "Finger drawing", "Layers", "Colour",
-                      "Undo", "Redo", "Size options"]
+        // iPad swaps the top-bar Layers button for the brush-size dropdown
+        // (Layers is a tab in the side panel there).
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let labels = ["Back", "More options", "Share", "Adjustments", "Select", "Transform", "Grid",
+                      "Brushes", "Eraser", "Shapes", "Fill", "Finger drawing",
+                      isPad ? "Brush size" : "Layers", "Colour",
+                      "Undo", "Redo", "Size options", "Eyedropper"]
         for l in labels {
             let e = app.buttons[l].firstMatch
             XCTAssertTrue(e.waitForExistence(timeout: 3), "missing toolbar control \(l)")

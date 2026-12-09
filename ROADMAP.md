@@ -94,7 +94,35 @@ Follow-ups:
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
 
-## 1.8 — Studio tools (build 23, in review)
+## 1.9 — Gradients, filters, sharing (build 24)
+
+- **Stable textured strokes** — Shape Snap, Selection transforms and stroke effects rebuild
+  points through `PKStroke.rebuilt(ink:points:…)`. For pencil / crayon / watercolor ink it
+  compensates for the hidden texture state `PKStrokePoint(...)` drops (size × 1.4,
+  opacity × 0.92, measured with the stroke probe), so a snapped 6B line no longer thins.
+- **Gradient library** (`SketchGradient`, `GradientLibrary`; custom gradients in
+  UserDefaults `customGradients.v1`) — 16 presets, gradient editor (add / drag / delete
+  points, colour picker), used by Gradient Map and the new Gradient Fill
+  (linear / radial / angular, artwork-only or whole layer).
+- **Adjustments** (`AdjustmentEngine`) — mode pickers per adjustment; Noise types, Bloom,
+  Glitch types, Halftone styles, Chromatic Aberration modes, Liquify modes, Clone, Colour
+  Balance tone ranges, Curves channels. Each has a subtitle; hold the preview to compare.
+  Debug contact sheet: `SIMCTL_CHILD_ADJUST_SHEET_PATH=<png>`.
+- **Share** (`Features/Share`) — Instagram (save to Photos, open
+  `instagram://library?LocalIdentifier=`; falls back to the share sheet), PNG, JPEG,
+  PDF (all pages), time-lapse MP4 (30 s or full length) from the Replay timeline.
+- **Sidebar** — titled Size / Opacity, drag bubble preview, Eyedropper button.
+- **iPad top bar** — brush size dropdown replaces the duplicate Layers button.
+
+Known limitations / follow-ups:
+- With the iPad side panel open in **portrait**, the top bar scrolls and the colour
+  button can sit off-screen (landscape fits).
+- Liquify is a whole-canvas parametric warp, not brush-driven push/pull.
+- Instagram hand-off opens Instagram's library picker; posting to Stories directly
+  (pasteboard API with a Facebook App ID) is not implemented.
+- Time-lapse length is driven by stroke count (Replay events), not real drawing time.
+
+## 1.8 — Studio tools (build 23, submitted)
 
 Shipped in this build (all original implementations; generic feature names):
 - **Shape Snap** — hold the tool still for ~0.45 s before lifting and the finished stroke

@@ -414,11 +414,22 @@ struct CanvasView: UIViewRepresentable {
                     changed = true
                 }
             }
+            #if DEBUG
+            let probe = ProcessInfo.processInfo.environment["STROKE_DIAG_DIR"] != nil
+            if probe { CanvasProbe.snap(canvasView, tag: "live") }
+            #endif
             if changed {
                 isApplyingSymmetry = true
                 canvasView.drawing = newDrawing
                 isApplyingSymmetry = false
             }
+            #if DEBUG
+            if probe {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak canvasView] in
+                    if let canvasView { CanvasProbe.snap(canvasView, tag: "settled") }
+                }
+            }
+            #endif
             lastStrokeCount = newDrawing.strokes.count
             // Record what we pushed, then commit SYNCHRONOUSLY. An async commit
             // leaves a window where the canvas holds the finished stroke but the
