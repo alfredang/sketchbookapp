@@ -26,8 +26,41 @@ struct BrushPanel: View {
 struct BrushPickerContent: View {
     @ObservedObject var vm: EditorViewModel
     @State private var category: BrushType.Category = .sparkles
+    @State private var settingsFor: BrushType?
 
     var body: some View {
+        VStack(spacing: 0) {
+            settingsBar
+            Divider()
+            library
+        }
+        .sheet(item: $settingsFor) { brush in
+            BrushSettingsView(vm: vm, brush: brush)
+                .presentationDetents([.large])
+        }
+    }
+
+    /// Current brush + its Brush Settings entry point.
+    private var settingsBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: vm.brush.systemImage).foregroundStyle(Theme.primary)
+            Text(vm.pencilGrade.map { "Pencil \($0.title)" } ?? vm.brush.title)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            if BrushSettingsStore.isCustomised(vm.brush) {
+                Text("Custom").font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Button { settingsFor = vm.brush } label: {
+                Label("Brush Settings", systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.medium))
+            }
+            .accessibilityLabel("Brush Settings")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Theme.surface)
+    }
+
+    private var library: some View {
         HStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -101,6 +134,9 @@ struct BrushPickerContent: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .accessibilityLabel(brush.title)
+        .contextMenu {
+            Button { settingsFor = brush } label: { Label("Brush Settings…", systemImage: "slider.horizontal.3") }
+        }
     }
 
     private func pencilRow(_ grade: PencilGrade) -> some View {
@@ -149,12 +185,14 @@ struct PencilStrokePreview: View {
 struct BrushStrokePreview: View {
     let brush: BrushType
     var color: Color
+    var settings: BrushSettings? = nil
 
     var body: some View {
         GeometryReader { geo in
             Image(uiImage: BrushPreviewRenderer.image(for: brush, color: UIColor(color),
                                                       size: CGSize(width: max(geo.size.width, 40),
-                                                                   height: max(geo.size.height, 20))))
+                                                                   height: max(geo.size.height, 20)),
+                                                      settings: settings))
                 .resizable()
                 .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -167,40 +205,62 @@ enum BrushPreviewRenderer {
     /// Debug: stroke count + bounds of the last render.
     static var lastStats: (Int, CGRect) = (0, .zero)
 
-    static func image(for brush: BrushType, color: UIColor, size: CGSize) -> UIImage {
+    static func image(for brush: BrushType, color: UIColor, size: CGSize,
+                      settings: BrushSettings? = nil) -> UIImage {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
-        let key = "\(brush.rawValue)|\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255))|\(Int(size.width))x\(Int(size.height))"
+        var key = "\(brush.rawValue)|\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255))|\(Int(size.width))x\(Int(size.height))"
+        if let settings, let data = try? JSONEncoder().encode(settings) {
+            key += "|" + data.base64EncodedString()
+        }
         if let img = cache[key] { return img }
 
-        // Squiggle across the cell (in preview points).
+        // Squiggle across the cell (in preview points), drawn like a hand:
+        // firm and slow on the downstroke, light and quick on the upstroke,
+        // so each brush's pressure / speed dynamics show in its preview.
         let w = size.width, h = size.height
-        let pts: [CGPoint] = (0...40).map { i in
-            let t = CGFloat(i) / 40
+        let n = 60
+        let pts: [CGPoint] = (0...n).map { i in
+            let t = CGFloat(i) / CGFloat(n)
             return CGPoint(x: 8 + t * (w - 16), y: h / 2 + sin(t * .pi * 2) * h * 0.24)
         }
-        let width = max(min(brush.defaultWidth * 0.55, h * 0.4), 2.5)
         var strokes: [PKStroke]
-        if let style = brush.stamp {
+        if let style = settings.flatMap({ brush.stampStyle($0) }) ?? brush.stamp {
+            let width = max(min(brush.defaultWidth * 0.55, h * 0.4), 2.5)
             var particles: [StampParticle] = []
             var prev: CGPoint?
             for p in pts {
                 let new = StampEngine.scatter(style, from: prev, to: p, brushSize: max(width * 1.4, 16),
-                                              color: color)
+                                              color: color.multiplyingAlpha(CGFloat(settings?.opacity ?? 1)))
                 // Like the live brush: only advance once a burst was emitted.
                 if !new.isEmpty || prev == nil { prev = p }
                 particles += new
             }
             strokes = StampEngine.strokes(for: particles)
         } else {
-            let ink = brush.tool(color: color, width: 20).ink
+            let effective = settings ?? BrushSettings.defaults(for: brush)
+            let ink = brush.tool(color: color, width: 20, settings: {
+                var s = effective; s.sizeMin = 0.3; s.sizeMax = 0.3; return s   // preview width is fixed
+            }()).ink
+            // Preview width follows the brush's own size range, so a hairline
+            // pen previews thin and a bold one thick.
+            let native = brush.nativeSizeRange
+            let typical = native.lowerBound + 0.32 * (native.upperBound - native.lowerBound)
+            let width = max(min(typical * 1.1, h * 0.42), 1.8)
+            var time = 0.0
             let points = pts.enumerated().map { i, p -> PKStrokePoint in
-                let taper = min(1, CGFloat(min(i, 40 - i)) / 6 + 0.35)
-                return PKStrokePoint(location: p, timeOffset: Double(i) / 60,
-                                     size: CGSize(width: width * taper, height: width * taper),
-                                     opacity: 1, force: 1, azimuth: .pi / 4, altitude: .pi / 3)
+                let phase = cos(CGFloat(i) / CGFloat(n) * .pi * 2)          // +1 down … −1 up
+                let pressure = 0.3 + 0.7 * (0.5 + 0.5 * phase)
+                let speed = 200 + 1500 * (0.5 - 0.5 * phase)
+                if i > 0 {
+                    time += Double(hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)) / Double(speed) * 4
+                }
+                return PKStrokePoint(location: p, timeOffset: time,
+                                     size: CGSize(width: width, height: width),
+                                     opacity: 1, force: pressure * 2, azimuth: .pi / 4, altitude: .pi / 3)
             }
-            let stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+            var stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+            stroke = BrushDynamicsEngine.apply(stroke, effective.dynamics(for: brush), taper: effective.taper)
             strokes = StrokeEffects.apply(brush.effects, to: [stroke])
         }
         lastStats = (strokes.count, PKDrawing(strokes: strokes).bounds)
@@ -222,6 +282,7 @@ struct LayersPanel: View {
     @State private var renamingIndex: Int?
     @State private var newLayerName = ""
     @State private var optionsFor: LayerOptionsTarget?
+    @State private var editTextFor: LayerOptionsTarget?
 
     var body: some View {
         NavigationStack {
@@ -263,7 +324,13 @@ struct LayersPanel: View {
                                      renamingIndex = idx
                                      newLayerName = layer.name
                                  },
-                                 onOptions: { optionsFor = LayerOptionsTarget(index: idx) })
+                                 onOptions: { optionsFor = LayerOptionsTarget(index: idx) },
+                                 onEditText: { editTextFor = LayerOptionsTarget(index: idx) },
+                                 onMoveText: {
+                                     vm.setActiveLayer(idx)
+                                     vm.movingTextLayerID = layer.id
+                                     if !embedded { dismiss() }
+                                 })
                     }
                     .onDelete { offsets in offsets.forEach { vm.deleteLayer(at: $0) } }
                     .onMove { source, dest in vm.moveLayer(from: source, to: dest) }
@@ -276,14 +343,22 @@ struct LayersPanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { vm.duplicateActiveLayer() } label: { Image(systemName: "plus.square.on.square") }
+                        .accessibilityLabel("Duplicate Layer")
                     Button { vm.addLayer() } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add Layer")
                 }
             }
             .sheet(item: $optionsFor) { target in
                 LayerOptionsSheet(vm: vm, index: target.index)
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents([.large])
+            }
+            .sheet(item: $editTextFor) { target in
+                TextLayerSheet(vm: vm, editingIndex: target.index)
             }
             .alert("Group Name", isPresented: Binding(get: { groupingIndex != nil },
                                                       set: { if !$0 { groupingIndex = nil } })) {
@@ -316,6 +391,8 @@ struct LayerRow: View {
     var onGroup: () -> Void
     var onRename: () -> Void
     var onOptions: () -> Void
+    var onEditText: () -> Void = {}
+    var onMoveText: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 10) {
@@ -359,6 +436,17 @@ struct LayerRow: View {
                         Label("Clipped", systemImage: "arrow.turn.left.down")
                             .font(.caption2).foregroundStyle(Theme.secondary)
                     }
+                    if layer.isAlphaLocked == true {
+                        Label("Alpha Lock", systemImage: "checkerboard.rectangle")
+                            .font(.caption2).foregroundStyle(Theme.secondary)
+                    }
+                    if layer.isFillReference == true {
+                        Label("Fill Ref", systemImage: "scope")
+                            .font(.caption2).foregroundStyle(Theme.secondary)
+                    }
+                    if layer.text != nil {
+                        Image(systemName: "textformat").font(.caption2).foregroundStyle(Theme.secondary)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -388,6 +476,21 @@ struct LayerRow: View {
                         Label("Merge Down", systemImage: "arrow.down.to.line.compact")
                     }
                 }
+                Button { vm.duplicateLayer(at: index) } label: {
+                    Label("Duplicate", systemImage: "plus.square.on.square")
+                }
+                Button { vm.toggleAlphaLock(index) } label: {
+                    Label(layer.isAlphaLocked == true ? "Disable Alpha Lock" : "Alpha Lock",
+                          systemImage: "checkerboard.rectangle")
+                }
+                Button { vm.toggleFillReference(index) } label: {
+                    Label(layer.isFillReference == true ? "Clear Fill Reference" : "Fill Reference",
+                          systemImage: "scope")
+                }
+                if layer.text != nil {
+                    Button(action: onEditText) { Label("Edit Text…", systemImage: "textformat") }
+                    Button(action: onMoveText) { Label("Move Text", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
+                }
                 Button { vm.clearLayer(index) } label: { Label("Clear", systemImage: "eraser") }
                 Button { vm.setActiveLayer(index) } label: { Label("Select", systemImage: "hand.tap") }
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
@@ -416,6 +519,7 @@ struct LayerRow: View {
             } label: {
                 Image(systemName: "ellipsis.circle").foregroundStyle(Theme.mutedInk)
             }
+            .accessibilityLabel("More for \(layer.name)")
         }
         .contentShape(Rectangle())
         .onTapGesture { vm.setActiveLayer(index) }
@@ -455,6 +559,15 @@ struct LayerOptionsSheet: View {
                             Text(opacity >= 0.995 ? "Max" : "\(Int(opacity * 100))%")
                                 .font(.subheadline.monospacedDigit())
                                 .frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                    Section("Layer") {
+                        Toggle("Alpha Lock", isOn: Binding(get: { layer.isAlphaLocked == true },
+                                                           set: { _ in vm.toggleAlphaLock(index) }))
+                        Toggle("Fill Reference", isOn: Binding(get: { layer.isFillReference == true },
+                                                               set: { _ in vm.toggleFillReference(index) }))
+                        Button { vm.duplicateLayer(at: index); dismiss() } label: {
+                            Label("Duplicate Layer", systemImage: "plus.square.on.square")
                         }
                     }
                     Section("Blend Mode") {

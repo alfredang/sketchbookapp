@@ -99,6 +99,39 @@ enum LayerCompositor {
         }
     }
 
+    /// Composite just these layers' pixels (no background) — Fill Reference
+    /// boundaries.
+    static func renderLayers(_ layers: [Layer], size: CGSize, scale: CGFloat = 1) -> UIImage {
+        renderInLightMode {
+            UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
+                let rect = CGRect(origin: .zero, size: size)
+                for layer in layers {
+                    renderLayerRaw(layer, size: size, scale: scale).draw(in: rect)
+                }
+            }
+        }
+    }
+
+    /// Alpha Lock compositing: `paint` only lands where `base` already has
+    /// pixels (source-atop), and the result keeps base's coverage.
+    static func paintAlphaLocked(base: UIImage, paint: UIImage, size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size, format: format(scale: 1)).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            base.draw(in: rect)
+            paint.draw(in: rect, blendMode: .sourceAtop, alpha: 1)
+        }
+    }
+
+    /// Rasterise bare strokes over the full canvas under light traits.
+    static func renderStrokes(_ strokes: [PKStroke], size: CGSize, scale: CGFloat = 1) -> UIImage {
+        renderInLightMode {
+            UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
+                let rect = CGRect(origin: .zero, size: size)
+                PKDrawing(strokes: strokes).image(from: rect, scale: scale).draw(in: rect)
+            }
+        }
+    }
+
     /// Rasterise a bare drawing (brush previews) under light traits.
     static func renderDrawing(_ drawing: PKDrawing, rect: CGRect, scale: CGFloat) -> UIImage {
         renderInLightMode { drawing.image(from: rect, scale: scale) }

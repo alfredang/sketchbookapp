@@ -26,6 +26,17 @@ struct Layer: Identifiable, Codable, Equatable {
     var blendMode: LayerBlendMode?
     /// Clipping mask: show only where the nearest unclipped layer below has paint.
     var isClipped: Bool?
+    /// Alpha Lock (1.8): painting only affects pixels that already exist on
+    /// this layer. Strokes are clipped by baking on stroke end (see
+    /// `EditorViewModel.bakeAlphaLocked`), which turns the layer raster.
+    var isAlphaLocked: Bool?
+    /// Fill Reference (1.8): the fill tool uses this layer's lines as its
+    /// boundaries, whichever layer is being filled.
+    var isFillReference: Bool?
+    /// Text layer (1.8): the editable source of the layer's rendered image.
+    var text: TextLayerInfo?
+    /// When the raster contents last changed (Replay timeline). nil = start.
+    var imageModifiedAt: Date?
 
     var blend: LayerBlendMode { blendMode ?? .normal }
 
@@ -58,6 +69,23 @@ struct Layer: Identifiable, Codable, Equatable {
     var image: UIImage? {
         guard let imageData else { return nil }
         return UIImage(data: imageData)
+    }
+}
+
+/// Source of a text layer: re-rendered into the layer image on every edit.
+struct TextLayerInfo: Codable, Equatable {
+    var string: String
+    var fontName: String
+    var size: Double
+    var colorHex: String
+    var bold: Bool = false
+    /// Centre of the text block in canvas coordinates.
+    var centerX: Double
+    var centerY: Double
+
+    var center: CGPoint {
+        get { CGPoint(x: centerX, y: centerY) }
+        set { centerX = newValue.x; centerY = newValue.y }
     }
 }
 

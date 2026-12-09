@@ -22,6 +22,16 @@ struct EditorView: View {
     @State private var photoTarget: PhotoTarget = .reference
     @State private var showFileImporter = false
     @State private var showAdjustments = false
+    // 1.8
+    @State private var showColorPanel = false
+    @State private var showReplay = false
+    @State private var showAddText = false
+    /// Global location of a colour being dragged from the colour button.
+    @State private var colorDropPoint: CGPoint?
+    /// On-screen (global) frame of the canvas, for Colour Drop.
+    @State private var canvasGlobalFrame: CGRect = .zero
+    /// Live drag of a text layer being moved (display points).
+    @State private var textDrag: CGSize = .zero
     @State private var arImage: UIImage?
     @StateObject private var canvasHandle = CanvasHandle()
     @ObservedObject private var orientation = OrientationManager.shared
@@ -87,6 +97,24 @@ struct EditorView: View {
             }
         }
         .background(Theme.background.ignoresSafeArea())
+        .overlay { colorDropMarker }
+        .sheet(isPresented: $showColorPanel) {
+            ColorPanelSheet(vm: vm).presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showAddText) {
+            TextLayerSheet(vm: vm, editingIndex: nil) { idx in
+                if let idx, vm.document.layers.indices.contains(idx) {
+                    vm.movingTextLayerID = vm.document.layers[idx].id
+                }
+            }
+            .presentationDetents([.large])
+        }
+        .fullScreenCover(isPresented: $showReplay) {
+            ReplayView(page: vm.document.pages[min(vm.currentPage, vm.document.pages.count - 1)],
+                       canvasSize: vm.document.canvasSize,
+                       backgroundHex: vm.document.backgroundHex,
+                       template: vm.document.template)
+        }
         .onAppear {
             vm.attach(store: store)
             // Default to a landscape-locked canvas on iPad; unlock or re-lock
@@ -116,7 +144,7 @@ struct EditorView: View {
         .onChange(of: vm.toolMode) { _, mode in
             // Shape/fill/stardust placement maps taps at the fit scale; snap zoom
             // so the overlay registers with the canvas content.
-            if mode == .shape || mode == .fill { canvasHandle.resetZoom() }
+            if mode == .shape || mode == .fill || mode == .lasso { canvasHandle.resetZoom() }
         }
         .onChange(of: vm.brush) { _, brush in
             if brush.isStamp { canvasHandle.resetZoom() }
@@ -334,6 +362,7 @@ struct EditorView: View {
     private var backButton: some View {
         Button {
             vm.commitPendingShape()   // don't drop a shape mid-adjustment
+            vm.commitSelection()      // …or a selection mid-transform
             vm.save()
             dismiss()
         } label: {
@@ -371,11 +400,66 @@ struct EditorView: View {
         iconButton("square.3.layers.3d", label: "Layers") {
             openPicker(.layers) { showLayers = true }
         }
-        ColorPicker("", selection: $vm.color, supportsOpacity: true)
-            .labelsHidden()
-            .frame(width: 32, height: 32)
+        colorButton
+    }
+
+    /// Current colour. Tap: colour panel. Drag onto the canvas and release:
+    /// Colour Drop (flood fill at the release point).
+    private var colorButton: some View {
+        Circle()
+            .fill(vm.color)
+            .frame(width: 30, height: 30)
+            .overlay(Circle().stroke(Theme.ink.opacity(0.25), lineWidth: 1))
+            .padding(3)
+            .overlay(Circle().stroke(Theme.ink.opacity(0.12), lineWidth: 2))
             .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { openColorPanel() }
+            .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onChanged { colorDropPoint = $0.location }
+                .onEnded { v in
+                    colorDropPoint = nil
+                    dropColor(atGlobal: v.location)
+                })
+            .help("Colour")
+            .accessibilityElement()
             .accessibilityLabel("Colour")
+            .accessibilityValue(UIColor(vm.color).hexString)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Drag onto the canvas to fill an area")
+            .accessibilityAction { openColorPanel() }
+    }
+
+    private func openColorPanel() {
+        openPicker(.color) { showColorPanel = true }
+    }
+
+    /// Release point of a Colour Drop → canvas coordinates → fill.
+    private func dropColor(atGlobal p: CGPoint) {
+        let f = canvasGlobalFrame
+        guard f.width > 0, f.contains(p) else { return }
+        let cs = vm.document.canvasSize
+        let fit = f.width / max(cs.width, 1)
+        let eff = canvasZoom > 0 ? canvasZoom : fit
+        let off = canvasZoom > 0 ? canvasOffset : .zero
+        let local = CGPoint(x: p.x - f.minX, y: p.y - f.minY)
+        vm.colorDrop(at: canvasPoint(local, eff: eff, off: off))
+    }
+
+    /// The colour blob following the finger during a Colour Drop.
+    private var colorDropMarker: some View {
+        GeometryReader { g in
+            if let p = colorDropPoint {
+                let o = g.frame(in: .global).origin
+                Circle()
+                    .fill(vm.color)
+                    .frame(width: 34, height: 34)
+                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                    .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                    .position(x: p.x - o.x, y: p.y - o.y - 36)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// Floating left sidebar (Procreate layout): brush size on top, a modify
@@ -389,14 +473,26 @@ struct EditorView: View {
                            range: vm.toolMode == .erase ? 4...120 : 1...60,
                            label: "Size")
                 .frame(height: isRegular ? 170 : 120)
-            Button { showWidth.toggle() } label: {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(Theme.ink.opacity(0.6), lineWidth: 1.5)
-                    .frame(width: 18, height: 18)
-                    .frame(width: 36, height: 30)
-            }
-            .accessibilityLabel("Size options")
-            .popover(isPresented: $showWidth) { widthPopover }
+            // Modify square: tap = size options; touch and hold = eyedropper
+            // (then touch the canvas to sample).
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .stroke(vm.eyedropperArmed ? Theme.primary : Theme.ink.opacity(0.6), lineWidth: 1.5)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(vm.eyedropperArmed ? Theme.primary.opacity(0.25) : .clear))
+                .frame(width: 18, height: 18)
+                .frame(width: 36, height: 30)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if vm.eyedropperArmed { vm.eyedropperArmed = false } else { showWidth.toggle() }
+                }
+                .onLongPressGesture(minimumDuration: 0.4) { armEyedropper() }
+                .accessibilityElement()
+                .accessibilityLabel("Size options")
+                .accessibilityHint("Touch and hold for the eyedropper")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { showWidth.toggle() }
+                .accessibilityAction(named: "Eyedropper") { armEyedropper() }
+                .popover(isPresented: $showWidth) { widthPopover.presentationCompactAdaptation(.popover) }
             VerticalSlider(value: $vm.brushOpacity, range: 0.05...1, label: "Opacity")
                 .frame(height: isRegular ? 170 : 120)
             Divider().frame(width: 26)
@@ -418,6 +514,12 @@ struct EditorView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink.opacity(0.08)))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .padding(.leading, 8)
+    }
+
+    private func armEyedropper() {
+        vm.eyedropperArmed = true
+        vm.showToast("Touch the canvas to pick a colour")
+        Haptics.select()
     }
 
     /// A toolbar icon button with a HIG-compliant 44×44 pt tap target.
@@ -508,12 +610,22 @@ struct EditorView: View {
     /// Flip / fit transform menu, promoted from the overflow menu to the top bar.
     private var transformMenuButton: some View {
         Menu {
-            Button { vm.flipHorizontal() } label: {
+            ForEach(TransformMode.allCases) { mode in
+                Button { vm.beginTransform(mode) } label: {
+                    Label(mode.title, systemImage: mode.systemImage)
+                }
+            }
+            Divider()
+            Button { vm.flipSelectionOrLayer(horizontal: true) } label: {
                 Label("Flip Horizontal", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
             }
-            Button { vm.flipVertical() } label: {
+            Button { vm.flipSelectionOrLayer(horizontal: false) } label: {
                 Label("Flip Vertical", systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down")
             }
+            Button { vm.rotateSelectionOrLayer(by: .pi / 4) } label: {
+                Label("Rotate 45°", systemImage: "rotate.right")
+            }
+            Divider()
             Button { canvasHandle.resetZoom() } label: {
                 Label("Fit to Canvas", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
             }
@@ -602,6 +714,17 @@ struct EditorView: View {
     /// Occasional actions grouped into an overflow menu to keep the bar uncluttered.
     private var overflowMenu: some View {
         Menu {
+            Button { vm.commitSelection(); showAddText = true } label: {
+                Label("Add Text", systemImage: "textformat")
+            }
+            Button { vm.commitSelection(); showReplay = true } label: {
+                Label("Replay", systemImage: "play.rectangle")
+            }
+            Button { vm.shapeSnapEnabled.toggle() } label: {
+                Label(vm.shapeSnapEnabled ? "Shape Snap: On" : "Shape Snap: Off",
+                      systemImage: vm.shapeSnapEnabled ? "checkmark.circle" : "circle")
+            }
+            Divider()
             guidesMenuContent
             Divider()
             Button { vm.setFingerDrawing(!vm.fingerDrawingEnabled) } label: {
@@ -667,7 +790,16 @@ struct EditorView: View {
             } else {
                 Text("Brush Size: \(Int(vm.width))").font(.subheadline)
                 Slider(value: $vm.width, in: 1...60)
+                    .accessibilityLabel("Brush size")
             }
+            Divider()
+            Button {
+                showWidth = false
+                armEyedropper()
+            } label: {
+                Label("Eyedropper", systemImage: "eyedropper")
+            }
+            .accessibilityLabel("Eyedropper")
         }
         .padding().frame(width: 280)
     }
@@ -795,12 +927,63 @@ struct EditorView: View {
 
                 // Particle brushes (Stardust, stars, hearts, spray …): drag to
                 // sprinkle, baked into the layer on release.
-                if vm.isStampActive {
+                if vm.isStampActive && !vm.eyedropperArmed && vm.movingTextLayerID == nil {
                     stampCatcher(disp: disp, eff: eff, off: off)
+                }
+
+                // Select tool: region selection + transform handles.
+                if vm.toolMode == .lasso {
+                    SelectionOverlay(vm: vm, eff: eff, off: off, disp: disp)
+                }
+
+                // Moving a text layer.
+                if vm.movingTextLayerID != nil {
+                    textMoveOverlay(cs: cs, disp: disp, eff: eff, off: off)
+                }
+
+                // Eyedropper armed from the sidebar: the next touch samples.
+                if vm.eyedropperArmed {
+                    Color.clear.contentShape(Rectangle())
+                        .frame(width: disp.width, height: disp.height)
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { v in
+                                let p = canvasPoint(v.location, eff: eff, off: off)
+                                if vm.eyedropper == nil { vm.eyedropperBegin(at: p) } else { vm.eyedropperMove(to: p) }
+                            }
+                            .onEnded { _ in vm.eyedropperEnd() })
+                        .accessibilityIdentifier("eyedropperCatcher")
+                }
+
+                if let e = vm.eyedropper {
+                    let pos = CGPoint(x: e.point.x * eff - off.x, y: e.point.y * eff - off.y)
+                    EyedropperLoupe(state: e)
+                        .position(x: pos.x, y: pos.y > 110 ? pos.y - 80 : pos.y + 80)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: disp.width, height: disp.height)
             .clipped()
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { canvasGlobalFrame = g.frame(in: .global) }
+                    .onChange(of: g.frame(in: .global)) { _, f in canvasGlobalFrame = f }
+            })
+            .overlay(alignment: .top) {
+                VStack(spacing: 8) {
+                    if vm.toolMode == .lasso { SelectionBar(vm: vm) }
+                    if let t = vm.toast {
+                        Text(t)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Theme.primary.opacity(0.92), in: Capsule())
+                            .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+                            .accessibilityIdentifier("toast")
+                            .transition(.opacity)
+                    }
+                }
+                .padding(.top, 4)
+            }
             .frame(width: geo.size.width, height: geo.size.height)
             .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
             // Double-tap resets pinch-zoom (handled by PencilKit's own scroll
@@ -833,8 +1016,9 @@ struct EditorView: View {
                         zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                         disp: disp, zf: zf, off: off)
                             .opacity(layer.opacity)
-                    } else if let image = layer.image {
+                    } else if let image = layer.image, !vm.selectionHidesActiveImage {
                         zoomSyncedImage(image, disp: disp, zf: zf, off: off)
+                            .offset(textOffset(layer))
                             .opacity(layer.opacity)
                             .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
                             .blendMode(layer.blend.swiftUI)
@@ -842,6 +1026,7 @@ struct EditorView: View {
                 } else {
                     zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                     disp: disp, zf: zf, off: off)
+                        .offset(textOffset(layer))
                         .opacity(layer.opacity)
                         .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
                         .blendMode(layer.blend.swiftUI)
@@ -849,7 +1034,7 @@ struct EditorView: View {
             }
         }
 
-        CanvasView(drawing: Binding(get: { vm.activeDrawing }, set: { vm.activeDrawing = $0 }),
+        CanvasView(drawing: Binding(get: { vm.canvasDrawing }, set: { vm.activeDrawing = $0 }),
                    tool: vm.currentTool,
                    isRulerActive: vm.isRulerActive,
                    // Allow finger for lasso selection even when finger-drawing is off.
@@ -860,7 +1045,8 @@ struct EditorView: View {
                        || !(activeLayer?.isVisible ?? false)
                        || (activeLayer?.isReference ?? false)
                        || vm.toolMode == .fill || vm.toolMode == .shape
-                       || vm.isStampActive,
+                       || vm.toolMode == .lasso || vm.isStampActive
+                       || vm.eyedropperArmed || vm.movingTextLayerID != nil,
                    handle: canvasHandle,
                    // Pull firmly past the bottom edge → next page (creates one
                    // past the last); past the top edge → previous page (creates
@@ -874,7 +1060,17 @@ struct EditorView: View {
                        canvasZoom = zoom
                        canvasOffset = offset
                    },
-                   strokeProcessor: vm.strokeProcessor)
+                   strokeProcessor: vm.strokeProcessor,
+                   eyedropperEnabled: vm.pencilOnly && !vm.eyedropperArmed
+                       && (vm.toolMode == .draw || vm.toolMode == .erase),
+                   onEyedropper: { state, point in
+                       switch state {
+                       case .began: vm.eyedropperBegin(at: point)
+                       case .changed: vm.eyedropperMove(to: point)
+                       case .ended: vm.eyedropperEnd()
+                       default: vm.eyedropperEnd(commit: false)
+                       }
+                   })
             .frame(width: disp.width, height: disp.height)
             .opacity((activeLayer?.isVisible ?? false) && !(activeLayer?.isReference ?? false)
                      ? (activeLayer?.opacity ?? 1) : 0)
@@ -886,10 +1082,58 @@ struct EditorView: View {
             if layer.isVisible && idx > active {
                 zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                 disp: disp, zf: zf, off: off)
+                    .offset(textOffset(layer))
                     .opacity(layer.opacity)
                     .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
                     .blendMode(layer.blend.swiftUI)
             }
+        }
+    }
+
+    /// Live drag offset for the text layer being moved.
+    private func textOffset(_ layer: Layer) -> CGSize {
+        layer.id == vm.movingTextLayerID ? textDrag : .zero
+    }
+
+    /// Move a text layer: drag anywhere to reposition (one undo step per
+    /// drag), Done to finish.
+    @ViewBuilder
+    private func textMoveOverlay(cs: CGSize, disp: CGSize, eff: CGFloat, off: CGPoint) -> some View {
+        if let id = vm.movingTextLayerID,
+           let idx = vm.document.layers.firstIndex(where: { $0.id == id }),
+           let info = vm.document.layers[idx].text {
+            let block = TextRenderer.blockSize(info, canvasSize: cs)
+            ZStack {
+                Color.clear.contentShape(Rectangle())
+                    .frame(width: disp.width, height: disp.height)
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { textDrag = $0.translation }
+                        .onEnded { v in
+                            var moved = info
+                            moved.center = CGPoint(x: info.centerX + v.translation.width / eff,
+                                                   y: info.centerY + v.translation.height / eff)
+                            textDrag = .zero
+                            vm.updateTextLayer(at: idx, moved)
+                        })
+                    .accessibilityIdentifier("textMoveArea")
+                Rectangle()
+                    .stroke(Theme.primary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .frame(width: block.width * eff + 16, height: block.height * eff + 12)
+                    .position(x: info.centerX * eff - off.x + textDrag.width,
+                              y: info.centerY * eff - off.y + textDrag.height)
+                    .allowsHitTesting(false)
+                Button {
+                    vm.movingTextLayerID = nil
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .accessibilityLabel("Done moving text")
+                .position(x: disp.width / 2, y: disp.height - 40)
+            }
+            .frame(width: disp.width, height: disp.height)
         }
     }
 
@@ -1069,5 +1313,27 @@ extension LayerBlendMode {
         case .color: return .color
         case .luminosity: return .luminosity
         }
+    }
+}
+
+/// Eyedropper loupe: a ring in the sampled colour (outer half) over the
+/// previous colour (inner disc), drawn above the finger.
+struct EyedropperLoupe: View {
+    let state: EyedropperState
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color(uiColor: state.color), lineWidth: 18)
+                .frame(width: 92, height: 92)
+            Circle().stroke(.white, lineWidth: 2).frame(width: 112, height: 112)
+            Circle().stroke(.black.opacity(0.25), lineWidth: 1).frame(width: 114, height: 114)
+            Circle().stroke(.white, lineWidth: 2).frame(width: 74, height: 74)
+            Circle().fill(Color(uiColor: state.previous)).frame(width: 30, height: 30)
+                .overlay(Circle().stroke(.white, lineWidth: 2))
+        }
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        .accessibilityElement()
+        .accessibilityLabel("Eyedropper")
+        .accessibilityValue(state.color.hexString)
+        .accessibilityIdentifier("eyedropperLoupe")
     }
 }

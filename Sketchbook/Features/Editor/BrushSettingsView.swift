@@ -1,0 +1,98 @@
+import SwiftUI
+
+/// Brush Settings (after Procreate's Brush Studio): size range, opacity,
+/// StreamLine, taper, Apple Pencil pressure, speed dynamics, and particle
+/// spacing / scatter / jitter. Saved per brush id; Reset restores the
+/// brush's built-in defaults.
+struct BrushSettingsView: View {
+    @ObservedObject var vm: EditorViewModel
+    let brush: BrushType
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings = BrushSettings()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    BrushStrokePreview(brush: brush, color: Theme.ink, settings: settings)
+                        .frame(height: 56)
+                        .accessibilityLabel("Brush preview")
+                }
+                Section("Size") {
+                    sliderRow("Minimum size", value: $settings.sizeMin, range: 0...1)
+                    sliderRow("Maximum size", value: $settings.sizeMax, range: 0...1)
+                }
+                Section("Stroke") {
+                    sliderRow("Opacity", value: $settings.opacity, range: 0.05...1)
+                    if !brush.isStamp {
+                        sliderRow("Stroke Smoothing", value: $settings.smoothing, range: 0...1)
+                        sliderRow("Taper", value: $settings.taper, range: 0...1)
+                    }
+                }
+                if !brush.isStamp {
+                    Section {
+                        sliderRow("Pressure → Size", value: optional(\.pressureSize, brush.dynamics.pressureSize),
+                                  range: 0...1)
+                        sliderRow("Pressure → Opacity", value: optional(\.pressureOpacity, brush.dynamics.pressureOpacity),
+                                  range: 0...1)
+                    } header: { Text("Apple Pencil") } footer: {
+                        Text("How much lighter pressure thins the line or makes it fainter.")
+                    }
+                    Section {
+                        sliderRow("Speed → Size", value: optional(\.speedSize, brush.dynamics.speedSize),
+                                  range: -1...1)
+                    } header: { Text("Dynamics") } footer: {
+                        Text("Positive: faster strokes draw thinner. Negative: slower strokes draw thinner.")
+                    }
+                }
+                if brush.isStamp {
+                    Section("Particles") {
+                        sliderRow("Spacing", value: $settings.spacing, range: 0.3...3, percentOf: 1)
+                        sliderRow("Scatter", value: $settings.scatter, range: 0...3, percentOf: 1)
+                        sliderRow("Size Jitter", value: $settings.jitter, range: 0...1)
+                    }
+                }
+                Section {
+                    Button(role: .destructive) {
+                        vm.resetBrushSettings(for: brush)
+                        settings = BrushSettingsStore.settings(for: brush)
+                    } label: {
+                        Label("Reset Brush", systemImage: "arrow.counterclockwise")
+                    }
+                    .accessibilityLabel("Reset brush settings")
+                } footer: {
+                    Text(brush.isStamp
+                         ? "Settings apply to this brush only and are kept on this device."
+                         : "Stroke Smoothing evens out wobble when you lift the Pencil or finger. Settings apply to this brush only.")
+                }
+            }
+            .navigationTitle(brush.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { settings = BrushSettingsStore.settings(for: brush) }
+            .onChange(of: settings) { _, new in vm.updateBrushSettings(new, for: brush) }
+        }
+    }
+
+    /// Binding to an optional dynamics override, showing the brush's
+    /// built-in value while it is unset.
+    private func optional(_ key: WritableKeyPath<BrushSettings, Double?>,
+                          _ fallback: CGFloat) -> Binding<Double> {
+        Binding(get: { settings[keyPath: key] ?? Double(fallback) },
+                set: { settings[keyPath: key] = $0 })
+    }
+
+    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                           percentOf base: Double = 1) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.subheadline)
+                Spacer()
+                Text("\(Int((value.wrappedValue / base * 100).rounded()))%")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.mutedInk)
+            }
+            Slider(value: value, in: range)
+                .accessibilityLabel(title)
+        }
+    }
+}

@@ -85,7 +85,7 @@ struct EditorSidePanel: View {
         case .adjust:
             AdjustmentsPanel(vm: vm, embedded: true)
         case .color:
-            ColorPickerContent(vm: vm)
+            ColorPanel(vm: vm)
         case .layers:
             LayersPanel(vm: vm, embedded: true)
         }

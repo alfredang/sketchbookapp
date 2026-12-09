@@ -15,7 +15,10 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 
 | Feature | How it works |
 |---------|--------------|
-| ✏️ **Brush library** | 20 Procreate-style brushes grouped into **Inking · Sketching · Painting** (incl. the ✨ **Stardust** particle brush), each with live stroke previews |
+| ✏️ **Brush library** | ~170 brushes in 20 categories (Sparkles, Sketching, Inking, Painting, Airbrushing, Spray Paints, Textures, Elements, Luminance, Water, Retro …) — particle brushes (stars, hearts, glitter, snow, leaves), glow / neon / rainbow / bristle effects, each with a live stroke preview |
+| 🖋️ **Brush dynamics** | Every brush has its own size range and response to **Apple Pencil pressure** and **stroke speed** (plus jitter, taper and StreamLine), so Studio Pen, Gel Pen, Brush Pen, Technical Pen, Monoline and Fountain Pen each draw a distinct line |
+| 🎛️ **Brush Settings** | Per-brush size range, opacity, Stroke Smoothing, taper, Pressure → Size / Opacity, Speed → Size, particle spacing / scatter / jitter — saved per brush, with Reset |
+| 🔵 **Shape Snap** | Hold at the end of a stroke and it snaps to a clean line, arc, circle, ellipse, rectangle, triangle or polygon |
 | ✒️ **Pencil grades** | Graphite 2H · H · HB · 2B · 4B · 6B (darkness + width) |
 | 📄 **Multi-page sketchbooks** | Many pages per sketchbook — pull firmly past the top/bottom edge to flip (past the last page creates a new one), add before/after, clear or delete |
 | 🗒️ **Pages sidebar** | iPad: every page as a live thumbnail — tap to jump, drag to reorder, trash to delete |
@@ -24,22 +27,25 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 🔍 **Pinch to zoom** | Two-finger pinch (1×–5×) — **all layers zoom & pan together**; double-tap to reset |
 | 🤌 **Quick gestures** | Two-finger tap = undo, three-finger tap = redo (Procreate-style) |
 | 📱 **iPad side panel** | Collapsible, tabbed inspector (Brushes / Shapes / Adjustments / Color / Layers) — pickers open here, never over the canvas |
-| 📏 **Adjustable size** | Brush & eraser size sliders; full-spectrum color picker with opacity + quick palette |
+| 📏 **Adjustable size** | Brush & eraser size sliders with an opacity sidebar on the canvas edge |
+| 🎨 **Colour panel** | Disc, Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
 | 🧽 **Eraser** | Bitmap eraser with adjustable size + live preview |
-| 🪢 **Lasso** | Select, move, cut & duplicate strokes |
+| 🪢 **Selection & Transform** | Freehand / Rectangle / Ellipse selection with Invert; move, scale, rotate; Freeform / Uniform / Distort, flip, rotate 45° |
 | ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits |
-| 🎚️ **Adjustments** | Live-preview HSB, Colour Balance, Gradient Map, Gaussian/Motion Blur, Noise, Sharpen, Bloom, Halftone, Chromatic Aberration |
+| 🎚️ **Adjustments** | Live-preview HSB, Colour Balance, Curves, Gradient Map, Gaussian / Motion / Perspective Blur, Noise, Sharpen, Bloom, Glitch, Liquify, Halftone, Chromatic Aberration |
 | 🎨 **Filter effects** | Mono, Sepia, Vibrant, Invert, Comic, Soft Blur |
 | 🖌️ **Painting styles** | Oil, Watercolor, Pointillism, Mosaic (Core Image) |
-| 🗂️ **Layers** | Live thumbnails, add / duplicate / reorder / lock / hide / rename, per-layer opacity, **groups** |
+| 🗂️ **Layers** | Live thumbnails, add / duplicate / reorder / lock / hide / rename, **17 blend modes**, opacity, clipping masks, **Alpha Lock**, Fill Reference, Merge Down, groups |
+| 🔤 **Text** | Text layers with font, size, weight and colour — drag to place, edit later |
+| ▶️ **Replay** | Play back how a page was drawn, stroke by stroke, at 0.5×–4× |
 | 🖼️ **Insert images** | Add photos or files as artwork layers (Procreate-style Add) |
 | 📐 **Drawing guides** | Ruler, 1/2/3-point **perspective**, isometric & grid overlays |
 | 🔁 **Symmetry guides** | Vertical, Horizontal & 4-way (kaleidoscope) live mirroring |
 | ✍️ **Pencil or finger** | iPad defaults to Apple Pencil drawing (fingers pan/zoom/undo) with a one-tap finger-drawing toggle; iPhone draws with fingers; palm rejection while stroking |
 | 💾 **Autosave** | Saves seconds after every change and when the app backgrounds |
 | 🔒 **Orientation lock** | Pin the current orientation so the canvas won't rotate while you draw |
-| 📄 **Templates** | Blank, **Ring File**, Ruled, Grid, Dot Grid, Isometric, Storyboard, Music Staff |
+| 📄 **Templates** | Blank, **Ring File**, Ruled, Grid, Dot Grid, Isometric, Storyboard, Music Staff, **Moonlit Night** (colour + outline) |
 | 🖼️ **Learn by tracing** | Import a photo as an adjustable-opacity reference overlay |
 | ⭐ **Favorites** | Star sketches; favorites sort to the top |
 | ⚙️ **Settings** | Light / Dark / System theme, tool & new-sketch defaults |
@@ -63,14 +69,18 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 Sketchbook/
 ├── App/            SketchbookApp (entry), Info.plist, entitlements
 ├── Theme/          Brand tokens (Theme.swift), color-hex helpers
-├── Models/         SketchDocument (multi-page), Page, Layer, BrushType, Template
+├── Models/         SketchDocument (multi-page), Page, Layer, BrushType (+Dynamics),
+│                   BrushSettings, Template
 ├── Store/          DocumentStore — iCloud + local persistence
-├── Drawing/        CanvasView (PencilKit), SymmetryEngine, FloodFill,
-│                   FilterEngine, TemplateRenderer, LayerCompositor
+├── Drawing/        CanvasView (PencilKit), BrushDynamics, StrokeProcessing,
+│                   StrokeEffects, StampEngine, ShapeRecognizer, SelectionEngine,
+│                   SymmetryEngine, FloodFill, FilterEngine, AdjustmentEngine,
+│                   TemplateRenderer, LayerCompositor, ColorSampler
 ├── AR/             ARSketchView / ARSketchScreen (RealityKit)
 └── Features/
     ├── Gallery/    Browse, new-sketch sheet, duplicate, delete
-    ├── Editor/     EditorView, EditorViewModel, toolbar panels
+    ├── Editor/     EditorView, EditorViewModel (+Selection, +Studio), toolbar panels,
+    │               BrushSettingsView, ColorPanel, SelectionOverlay, ReplayView, TextLayerSheet
     └── About/      About + Feedback tabs (Tertiary Infotech house style)
 ```
 
@@ -79,6 +89,9 @@ layer stack (layers store serialized `PKDrawing` data + optional raster images).
 **one persistent `PKCanvasView`** for the active layer; inactive layers are composited to images and
 stacked in z-order, mirroring the canvas's live zoom/offset so every layer stays in register at any
 zoom. All `PKDrawing` rasterisation runs under light traits (Dark Mode inverts PencilKit ink).
+Brushes are data-driven `BrushType`s: PencilKit offers seven inks, so each finished stroke is
+post-processed on lift — StreamLine smoothing, then per-brush dynamics (pressure, speed, jitter,
+taper), then brush effects — in one undo step; particle brushes are stamped by `StampEngine`.
 Symmetry mirrors freshly drawn strokes on commit. Color fill vector-fills placed shapes or
 flood-fills a rasterised artwork snapshot. Documents written before multi-page support migrate
 automatically.
@@ -109,9 +122,11 @@ xcodebuild -project Sketchbook.xcodeproj -scheme Sketchbook \
 ## Roadmap
 
 - Animated/looping AR placement and export to USDZ
-- Brush studio (custom textures, stabilization, taper)
+- Custom brush textures (shape / grain) and tilt dynamics
 - Per-page export (PDF)
 - Shared iCloud sketchbooks
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for the tracked backlog.
 
 ## License
 

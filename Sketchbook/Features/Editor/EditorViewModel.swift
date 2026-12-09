@@ -4,7 +4,7 @@ import PencilKit
 enum ToolMode: String, CaseIterable, Identifiable {
     case draw, erase, fill, lasso, shape
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .lasso ? "Select" : rawValue.capitalized }
     var systemImage: String {
         switch self {
         case .draw: return "paintbrush.pointed"
@@ -22,7 +22,11 @@ final class EditorViewModel: ObservableObject {
     /// Default brush size (nominal slider value, 1...60).
     static let defaultBrushSize: CGFloat = 20
 
-    @Published var brush: BrushType = .pen
+    @Published var brush: BrushType = .pen {
+        didSet { if oldValue != brush { brushSettings = BrushSettingsStore.settings(for: brush) } }
+    }
+    /// The current brush's Brush Settings (size range, opacity, smoothing …).
+    @Published var brushSettings: BrushSettings = BrushSettingsStore.settings(for: .pen)
     @Published var color: Color = .black { didSet { syncPendingShapeStyle() } }
     @Published var width: CGFloat = EditorViewModel.defaultBrushSize { didSet { syncPendingShapeStyle() } }
     @Published var eraseWidth: CGFloat = 24
@@ -37,6 +41,9 @@ final class EditorViewModel: ObservableObject {
             if oldValue == .shape, toolMode != .shape, pendingShape != nil {
                 commitPendingShape()
             }
+            // Leaving the selection tool applies any pending transform.
+            if oldValue == .lasso, toolMode != .lasso { commitSelection() }
+            if toolMode != .draw { eyedropperArmed = false }
         }
     }
     // MARK: Vector shapes
@@ -65,6 +72,38 @@ final class EditorViewModel: ObservableObject {
     @Published var referenceOpacity: Double = 0.5
     @Published var lastSavedAt: Date?
 
+    // MARK: 1.8 studio state
+    /// Shape Snap on/off (hold at the end of a stroke to snap it).
+    @Published var shapeSnapEnabled: Bool = UserDefaults.standard.object(forKey: "shapeSnap") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(shapeSnapEnabled, forKey: "shapeSnap") }
+    }
+    /// Short confirmation banner over the canvas ("Shape Snap: Circle" …).
+    @Published var toast: String?
+    private var toastTask: Task<Void, Never>?
+    /// Live eyedropper sample (canvas point + colour) while the loupe shows.
+    @Published var eyedropper: EyedropperState?
+    /// Eyedropper armed from the sidebar: the next canvas touch samples.
+    @Published var eyedropperArmed = false
+    var colorSampler: ColorSampler?
+    /// Recently used colours (hex), newest first.
+    @Published var recentColors: [String] = UserDefaults.standard.stringArray(forKey: "recentColors") ?? []
+    /// Active selection / transform session (Select tool + Transform menu).
+    @Published var selection: SelectionSession?
+    @Published var selectionShape: SelectionShape = .freehand
+    @Published var transformMode: TransformMode = .freeform
+    /// Text layer currently being moved on the canvas.
+    @Published var movingTextLayerID: UUID?
+
+    func showToast(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
     private var store: DocumentStore?
 
     // MARK: - Render caches (avoid re-rendering full-res images every view update,
@@ -79,13 +118,13 @@ final class EditorViewModel: ObservableObject {
     @Published private var redoStack: [SketchDocument] = []
     private let maxUndoSteps = 30
 
-    var canUndo: Bool { !undoStack.isEmpty }
+    var canUndo: Bool { !undoStack.isEmpty || selection != nil }
     var canRedo: Bool { !redoStack.isEmpty }
 
     /// Record the current document state so the next mutation can be undone.
     /// Call BEFORE applying a change. Also drops the thumbnail caches touched
     /// by the impending change and schedules a debounced autosave.
-    private func snapshot() {
+    func snapshot() {
         undoStack.append(document)
         if undoStack.count > maxUndoSteps { undoStack.removeFirst() }
         redoStack.removeAll()
@@ -99,6 +138,9 @@ final class EditorViewModel: ObservableObject {
     }
 
     func undo() {
+        // An uncommitted selection transform is the most recent change:
+        // undo discards it instead of stepping the document back.
+        if selection != nil { cancelSelection(); return }
         guard let prev = undoStack.popLast() else { return }
         redoStack.append(document)
         document = prev
@@ -110,7 +152,7 @@ final class EditorViewModel: ObservableObject {
     }
 
     func redo() {
-        guard let next = redoStack.popLast() else { return }
+        guard selection == nil, let next = redoStack.popLast() else { return }
         undoStack.append(document)
         document = next
         invalidateLayerImage(nil)
@@ -126,7 +168,7 @@ final class EditorViewModel: ObservableObject {
     /// crash never loses more than a moment of work.
     private var autosaveTask: Task<Void, Never>?
 
-    private func scheduleAutosave() {
+    func scheduleAutosave() {
         autosaveTask?.cancel()
         autosaveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -151,7 +193,7 @@ final class EditorViewModel: ObservableObject {
         return img
     }
 
-    private func invalidateLayerImage(_ id: UUID?) {
+    func invalidateLayerImage(_ id: UUID?) {
         if let id { layerImageCache.removeValue(forKey: id) } else { layerImageCache.removeAll() }
     }
 
@@ -178,6 +220,7 @@ final class EditorViewModel: ObservableObject {
             self.eraseWidth = CGFloat(e)
         }
         self.width = EditorViewModel.defaultBrushSize
+        self.brushSettings = BrushSettingsStore.settings(for: brush)
         // If the default brush is the pencil, apply the saved grade.
         if brush == .pencil, let g = defaults.string(forKey: SettingsKey.defaultPencilGrade),
            let grade = PencilGrade(rawValue: g) {
@@ -204,7 +247,22 @@ final class EditorViewModel: ObservableObject {
         set {
             guard document.layers.indices.contains(activeIndex) else { return }
             // Each committed stroke is one undo step.
-            guard document.layers[activeIndex].drawing != newValue else { return }
+            let old = document.layers[activeIndex].drawing
+            guard old != newValue else { return }
+            // Strokes were only added (not edited/erased) when the existing ones are
+            // unchanged. Compare stroke identity cheaply — `PKDrawing ==` on a rebuilt
+            // drawing is not reliable.
+            let appended = newValue.strokes.count > old.strokes.count
+                && zip(old.strokes, newValue.strokes).allSatisfy { a, b in
+                    a.path.creationDate == b.path.creationDate && a.path.count == b.path.count
+                        && a.transform == b.transform && a.ink.color == b.ink.color
+                }
+            if appended && toolMode == .draw { noteColorUsed() }
+            // Alpha Lock: new paint may only land on existing pixels.
+            if appended, document.layers[activeIndex].isAlphaLocked == true {
+                bakeAlphaLocked(Array(newValue.strokes.dropFirst(old.strokes.count)))
+                return
+            }
             snapshot()
             document.layers[activeIndex].drawing = newValue
             // Clipped layers above use this layer's image as their mask.
@@ -221,14 +279,10 @@ final class EditorViewModel: ObservableObject {
     var currentTool: PKTool {
         switch toolMode {
         case .draw:
-            return brush.tool(color: inkColor, width: width)
+            return brush.tool(color: inkColor, width: width, settings: brushSettings)
         case .erase:
             return PKEraserTool(.bitmap, width: eraseWidth)
-        case .lasso:
-            // PencilKit's lasso selects strokes and shows its own edit menu
-            // (cut / copy / duplicate / move).
-            return PKLassoTool()
-        case .fill, .shape:
+        case .fill, .shape, .lasso:
             // Fill and shape use overlay gestures, not a PencilKit tool; the
             // canvas is locked in these modes, so keep a harmless pen.
             return brush.tool(color: UIColor(color), width: width)
@@ -246,10 +300,40 @@ final class EditorViewModel: ObservableObject {
     /// Post-processing for strokes the brush just laid down (glow, bristles,
     /// sparkle trails …). nil for plain ink brushes and non-draw tools, so
     /// lasso duplicates / eraser edits are never re-processed.
-    var strokeProcessor: (([PKStroke]) -> [PKStroke])? {
-        guard toolMode == .draw, !brush.effects.isEmpty, !brush.isStamp else { return nil }
+    /// Pipeline per finished stroke: Shape Snap (when the tool rested at the
+    /// end) or StreamLine + brush dynamics (pressure, speed, jitter, taper),
+    /// then the brush's effects. Runs once
+    /// on tool-up, so the whole result is one undo step.
+    var strokeProcessor: (([PKStroke], Date) -> [PKStroke])? {
+        guard toolMode == .draw, !brush.isStamp else { return nil }
         let effects = brush.effects
-        return { StrokeEffects.apply(effects, to: $0) }
+        let settings = brushSettings
+        let dynamics = settings.dynamics(for: brush)
+        let snapOn = shapeSnapEnabled
+        return { [weak self] strokes, toolUp in
+            var out: [PKStroke] = []
+            var snapped: ShapeRecognizer.Kind?
+            for stroke in strokes {
+                if snapOn,
+                   StrokeProcessing.endHoldDuration(stroke, toolUp: toolUp) >= StrokeProcessing.snapHoldDuration,
+                   let (shape, kind) = StrokeProcessing.snap(stroke) {
+                    out.append(shape)
+                    snapped = kind
+                } else {
+                    // StreamLine, then pressure / speed / jitter / taper.
+                    let smoothed = StrokeProcessing.smooth(stroke, amount: settings.smoothing)
+                    out.append(BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper))
+                }
+            }
+            if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
+            if let kind = snapped {
+                Task { @MainActor in
+                    Haptics.select()
+                    self?.showToast("Shape Snap: \(kind.title)")
+                }
+            }
+            return out
+        }
     }
 
     // MARK: - Vector shapes
@@ -393,6 +477,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Insert a blank page immediately before the current page and switch to it.
     func addPageBefore() {
+        commitSelection()
         snapshot()
         flushActiveDrawing()
         let insertAt = document.currentPageIndex
@@ -403,6 +488,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Insert a blank page immediately after the current page and switch to it.
     func addPageAfter() {
+        commitSelection()
         snapshot()
         flushActiveDrawing()
         let insertAt = document.currentPageIndex + 1
@@ -413,6 +499,7 @@ final class EditorViewModel: ObservableObject {
 
     func goToPage(_ index: Int) {
         guard document.pages.indices.contains(index), index != document.currentPageIndex else { return }
+        commitSelection()
         flushActiveDrawing()
         document.currentPageIndex = index
         Haptics.select()
@@ -479,8 +566,8 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Pages sidebar (thumbnails, reorder, delete)
 
-    private var pageThumbCache: [UUID: UIImage] = [:]
-    private var layerThumbCache: [UUID: UIImage] = [:]
+    var pageThumbCache: [UUID: UIImage] = [:]
+    var layerThumbCache: [UUID: UIImage] = [:]
 
     /// Thumbnail for the pages sidebar. Cached per page (current page included —
     /// its entry is dropped on every undoable change, see `snapshot`), so the
@@ -570,14 +657,36 @@ final class EditorViewModel: ObservableObject {
         document.activeLayerIndex = document.layers.count - 1
     }
 
-    func duplicateActiveLayer() {
-        guard document.layers.indices.contains(activeIndex) else { return }
+    func duplicateActiveLayer() { duplicateLayer(at: activeIndex) }
+
+    /// Copy a layer (strokes, raster, text, flags) directly above itself and
+    /// select the copy. One undo step.
+    func duplicateLayer(at index: Int) {
+        guard document.layers.indices.contains(index) else { return }
+        commitSelection()
         snapshot()
-        var copy = document.layers[activeIndex]
+        var copy = document.layers[index]
         copy.id = UUID()
         copy.name += " copy"
-        document.layers.insert(copy, at: activeIndex + 1)
-        document.activeLayerIndex = activeIndex + 1
+        document.layers.insert(copy, at: index + 1)
+        document.activeLayerIndex = index + 1
+        Haptics.select()
+    }
+
+    /// Alpha Lock: paint only where the layer already has pixels.
+    func toggleAlphaLock(_ index: Int) {
+        guard document.layers.indices.contains(index) else { return }
+        snapshot()
+        document.layers[index].isAlphaLocked = !(document.layers[index].isAlphaLocked ?? false)
+        Haptics.select()
+    }
+
+    /// Fill Reference: the fill tool uses this layer's lines as boundaries.
+    func toggleFillReference(_ index: Int) {
+        guard document.layers.indices.contains(index) else { return }
+        snapshot()
+        document.layers[index].isFillReference = !(document.layers[index].isFillReference ?? false)
+        Haptics.select()
     }
 
     func deleteLayer(at index: Int) {
@@ -595,6 +704,7 @@ final class EditorViewModel: ObservableObject {
 
     func setActiveLayer(_ index: Int) {
         guard document.layers.indices.contains(index) else { return }
+        if index != activeIndex { commitSelection() }
         // The layer we're leaving may have changed — drop its cached image so it
         // re-renders correctly as an inactive layer.
         if document.layers.indices.contains(activeIndex) {
@@ -717,19 +827,39 @@ final class EditorViewModel: ObservableObject {
         // Boundaries come from the ARTWORK only (no background/template):
         // otherwise ruled/grid template lines fence the flood fill into thin
         // bands and fills look broken on any non-blank paper.
-        let base = LayerCompositor.composite(document, includeReference: false,
-                                             includeBackground: false, scale: 1)
+        // A Fill Reference layer supplies the boundaries on its own (lines on
+        // one layer, colour on another).
+        let refs = document.layers.filter { $0.isFillReference == true && $0.isVisible }
+        let base = refs.isEmpty
+            ? LayerCompositor.composite(document, includeReference: false,
+                                        includeBackground: false, scale: 1)
+            : LayerCompositor.renderLayers(refs, size: document.canvasSize)
         guard let patch = FloodFill.fill(in: base, at: point, with: UIColor(color)) else { return }
         snapshot()
-        // Composite the filled patch onto the active layer's raster image.
+        noteColorUsed()
         let size = document.canvasSize
-        let merged = UIGraphicsImageRenderer(size: size).image { _ in
-            let rect = CGRect(origin: .zero, size: size)
-            document.layers[activeIndex].image?.draw(in: rect)
-            patch.draw(in: rect)
+        let layer = document.layers[activeIndex]
+        let merged: UIImage
+        if layer.isAlphaLocked == true {
+            // Alpha Lock: the patch only lands on existing pixels.
+            merged = LayerCompositor.paintAlphaLocked(base: LayerCompositor.renderLayer(layer, size: size),
+                                                      paint: patch, size: size)
+            document.layers[activeIndex].drawing = PKDrawing()
+        } else {
+            // Composite the filled patch onto the active layer's raster image.
+            let format = UIGraphicsImageRendererFormat.default()
+            format.scale = 1
+            format.opaque = false
+            merged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                let rect = CGRect(origin: .zero, size: size)
+                layer.image?.draw(in: rect)
+                patch.draw(in: rect)
+            }
         }
         document.layers[activeIndex].imageData = merged.pngData()
+        document.layers[activeIndex].imageModifiedAt = Date()
         invalidateLayerImage(document.layers[activeIndex].id)
+        layerThumbCache.removeValue(forKey: document.layers[activeIndex].id)
     }
 
     // MARK: - Insert image content (Procreate-style "Add")
@@ -752,8 +882,9 @@ final class EditorViewModel: ObservableObject {
         let composed = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: origin, size: target))
         }
-        let layer = Layer(name: "Image \((document.layers.filter { $0.image != nil }.count) + 1)",
+        var layer = Layer(name: "Image \((document.layers.filter { $0.image != nil }.count) + 1)",
                           imageData: composed.pngData())
+        layer.imageModifiedAt = Date()
         document.layers.append(layer)
         document.activeLayerIndex = document.layers.count - 1
         Haptics.select()
@@ -771,11 +902,12 @@ final class EditorViewModel: ObservableObject {
     /// `displayScale` converts the nominal brush size to canvas pixels so the
     /// sprinkle matches the on-screen brush size.
     func sprinkle(at point: CGPoint, displayScale: CGFloat) {
-        guard let style = brush.stamp, !activeLayerLocked,
+        guard let style = brush.stampStyle(brushSettings), !activeLayerLocked,
               particles.count < StampEngine.maxParticlesPerStroke else { return }
         let brushSize = width / max(displayScale, 0.0001) * 0.9
         let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
-                                      brushSize: brushSize, color: inkColor)
+                                      brushSize: brushSize,
+                                      color: inkColor.multiplyingAlpha(CGFloat(brushSettings.opacity)))
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
         particles.append(contentsOf: new)

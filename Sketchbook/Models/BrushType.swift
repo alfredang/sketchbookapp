@@ -78,16 +78,56 @@ struct BrushType: Identifiable, Hashable {
         library.filter { $0.category == category }
     }
 
-    func tool(color: UIColor, width uiWidth: CGFloat) -> PKInkingTool {
+    func tool(color: UIColor, width uiWidth: CGFloat, settings: BrushSettings? = nil) -> PKInkingTool {
         // Map the slider's nominal size onto THIS ink's valid width range.
         // PencilKit clamps a width to each ink type's own range internally, so an
         // ink with a narrow range — e.g. .pencil caps at 16pt, .monoline at 4pt —
         // ignores larger slider values and appears not to respond to size.
-        let valid = inkType.validWidthRange
+        // Brush Settings can narrow the range (size min/max) and scale opacity.
+        // Each brush has its OWN size limits (Procreate "Max / Min Size"), so at
+        // one slider value a Technical Pen is a hairline and a Brush Pen bold.
+        let valid = nativeSizeRange
         let lo = BrushType.sizeRange.lowerBound, hi = BrushType.sizeRange.upperBound
-        let t = max(0, min(1, (uiWidth - lo) / (hi - lo)))
+        var t = max(0, min(1, (uiWidth - lo) / (hi - lo)))
+        if let settings {
+            let a = CGFloat(min(settings.sizeMin, settings.sizeMax))
+            let b = CGFloat(max(settings.sizeMin, settings.sizeMax))
+            t = a + t * (b - a)
+        }
         let mapped = valid.lowerBound + t * (valid.upperBound - valid.lowerBound)
-        return PKInkingTool(inkType, color: color.multiplyingAlpha(opacity), width: mapped)
+        let alpha = opacity * CGFloat(settings?.opacity ?? 1)
+        return PKInkingTool(inkType, color: color.multiplyingAlpha(alpha), width: mapped)
+    }
+
+    /// The brush's size limits in points, kept inside the ink's valid range
+    /// (PencilKit silently clamps widths outside it).
+    var nativeSizeRange: ClosedRange<CGFloat> {
+        let valid = inkType.validWidthRange
+        let own = dynamics.sizeRange ?? (defaultWidth * 0.25)...(defaultWidth * 2.6)
+        let lo = max(valid.lowerBound, min(own.lowerBound, valid.upperBound))
+        let hi = min(valid.upperBound, own.upperBound)
+        return hi > lo + 0.1 ? lo...hi : valid
+    }
+
+    /// How this brush responds to pressure, speed and jitter: the category's
+    /// defaults with per-brush overrides (see `BrushType.dynamicsOverrides`).
+    var dynamics: BrushDynamics {
+        BrushType.dynamicsOverrides[rawValue] ?? BrushType.categoryDynamics(category)
+    }
+
+    /// This brush's particle recipe with the user's Brush Settings applied
+    /// (spacing, scatter, size jitter).
+    func stampStyle(_ settings: BrushSettings) -> StampStyle? {
+        guard var style = stamp else { return nil }
+        style.spacing *= CGFloat(max(settings.spacing, 0.1))
+        style.scatter *= CGFloat(max(settings.scatter, 0))
+        if settings.jitter > 0 {
+            let j = CGFloat(settings.jitter)
+            let lower = max(style.size.lowerBound * (1 - 0.8 * j), 0.01)
+            let upper = max(style.size.upperBound * (1 + 0.6 * j), lower + 0.01)
+            style.size = lower...upper
+        }
+        return style
     }
 }
 
@@ -189,8 +229,8 @@ extension BrushType {
         // ── Inking ──────────────────────────────────────────────────────
         BrushType("pen", "Studio Pen", .inking, "pencil.tip", ink: .pen, width: 5),
         BrushType("fountain", "Fountain Pen", .inking, "pencil.and.outline", ink: .fountainPen, width: 7),
-        BrushType("monoline", "Monoline", .inking, "line.diagonal", ink: .monoline, width: 5),
-        BrushType("technical", "Technical Pen", .inking, "ruler", ink: .monoline, width: 3),
+        BrushType("monoline", "Monoline", .inking, "line.diagonal", ink: .pen, width: 5),   // even width via dynamics
+        BrushType("technical", "Technical Pen", .inking, "ruler", ink: .pen, width: 3),
         BrushType("gel", "Gel Pen", .inking, "pencil.tip.crop.circle", ink: .pen, width: 8, opacity: 0.95),
         BrushType("brushPen", "Brush Pen", .inking, "paintbrush.pointed", ink: .pen, width: 10, opacity: 0.9),
         BrushType("dryInk", "Dry Ink", .inking, "drop.halffull", ink: .pen, width: 8,
@@ -202,7 +242,7 @@ extension BrushType {
 
         // ── Drawing ─────────────────────────────────────────────────────
         BrushType("feltTip", "Felt Tip", .drawing, "pencil.tip", ink: .marker, width: 8, opacity: 0.9),
-        BrushType("fineliner", "Fineliner", .drawing, "pencil.line", ink: .monoline, width: 2),
+        BrushType("fineliner", "Fineliner", .drawing, "pencil.line", ink: .pen, width: 2),
         BrushType("ballpoint", "Ballpoint", .drawing, "pencil", ink: .pen, width: 2, opacity: 0.85),
         BrushType("fibrePen", "Fibre Pen", .drawing, "scribble.variable", ink: .pen, width: 6,
                   effects: [.strands(count: 2, spread: 0.25, jitter: 0.3)]),
@@ -491,7 +531,7 @@ extension BrushType {
     ]
 }
 
-private extension UIColor {
+extension UIColor {
     /// Returns the colour with its alpha scaled by `factor` (clamped to 0...1).
     func multiplyingAlpha(_ factor: CGFloat) -> UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1

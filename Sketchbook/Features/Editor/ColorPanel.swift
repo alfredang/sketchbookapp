@@ -1,0 +1,592 @@
+import SwiftUI
+import UIKit
+
+/// Hue / saturation / brightness / alpha, kept separately from `Color` so the
+/// hue survives at zero saturation or brightness while dragging.
+struct HSBA: Equatable {
+    var h: Double, s: Double, b: Double, a: Double
+
+    init(h: Double, s: Double, b: Double, a: Double = 1) { self.h = h; self.s = s; self.b = b; self.a = a }
+
+    init(_ ui: UIColor, keepingHue hue: Double? = nil) {
+        var hh: CGFloat = 0, ss: CGFloat = 0, bb: CGFloat = 0, aa: CGFloat = 1
+        if !ui.getHue(&hh, saturation: &ss, brightness: &bb, alpha: &aa) {
+            var w: CGFloat = 0
+            ui.getWhite(&w, alpha: &aa)
+            hh = 0; ss = 0; bb = w
+        }
+        h = (ss < 0.001 || bb < 0.001) ? (hue ?? Double(hh)) : Double(hh)
+        s = Double(ss); b = Double(bb); a = Double(aa)
+    }
+
+    var uiColor: UIColor { UIColor(hue: h, saturation: s, brightness: b, alpha: a) }
+    var color: Color { Color(uiColor: uiColor) }
+
+    func withHue(_ nh: Double) -> HSBA { var c = self; c.h = (nh.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1); return c }
+}
+
+enum ColorPanelMode: String, CaseIterable, Identifiable {
+    case disc, classic, harmony, value, palettes
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var systemImage: String {
+        switch self {
+        case .disc: return "circle.circle"
+        case .classic: return "square.lefthalf.filled"
+        case .harmony: return "circle.hexagonpath"
+        case .value: return "slider.horizontal.3"
+        case .palettes: return "paintpalette"
+        }
+    }
+    var accessibilityLabel: String {
+        switch self {
+        case .disc: return "Disc colour mode"
+        case .classic: return "Classic colour mode"
+        case .harmony: return "Harmony colour mode"
+        case .value: return "Value colour mode"
+        case .palettes: return "Palettes colour mode"
+        }
+    }
+}
+
+enum HarmonyKind: String, CaseIterable, Identifiable {
+    case complementary, splitComplementary, analogous, triadic, tetradic
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .complementary: return "Complementary"
+        case .splitComplementary: return "Split Complementary"
+        case .analogous: return "Analogous"
+        case .triadic: return "Triadic"
+        case .tetradic: return "Tetradic"
+        }
+    }
+    /// Hue offsets (turns) of the companion colours.
+    var offsets: [Double] {
+        switch self {
+        case .complementary: return [0.5]
+        case .splitComplementary: return [5.0 / 12, 7.0 / 12]
+        case .analogous: return [-1.0 / 12, 1.0 / 12]
+        case .triadic: return [1.0 / 3, 2.0 / 3]
+        case .tetradic: return [0.25, 0.5, 0.75]
+        }
+    }
+}
+
+/// A named list of colours (built-in palettes are read-only).
+struct ColorPalette: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var colors: [String]
+}
+
+/// User palettes persisted in UserDefaults.
+final class PaletteStore: ObservableObject {
+    static let shared = PaletteStore()
+    private let key = "userPalettes.v1"
+    @Published var palettes: [ColorPalette] = [] { didSet { persist() } }
+
+    static let builtIn: [ColorPalette] = [
+        ColorPalette(name: "Essentials", colors: ["#111418", "#5B5F66", "#9AA0A6", "#FFFFFF", "#E53935", "#FB8C00",
+                                                  "#FDD835", "#43A047", "#1E88E5", "#3949AB", "#8E24AA", "#D81B60"]),
+        ColorPalette(name: "Warm Sunset", colors: ["#3D1A2E", "#7A2E3A", "#C0463F", "#E8743B", "#F6A64A", "#FBD38D"]),
+        ColorPalette(name: "Ocean", colors: ["#0B1E3F", "#123E6B", "#1F6F9F", "#3FA7C9", "#86D3E3", "#D7F1F5"]),
+        ColorPalette(name: "Forest", colors: ["#1B2A1F", "#2F4A31", "#4F7342", "#7FA35B", "#B9CF8C", "#E8EFD0"]),
+        ColorPalette(name: "Pastel", colors: ["#F8B4C4", "#F9D2A7", "#FAF0A0", "#BDE6B6", "#A8D8F0", "#CDB8EE"]),
+        ColorPalette(name: "Earth", colors: ["#3B2A20", "#6B4A35", "#9A6B4C", "#C39A73", "#DFC4A0", "#F1E6D3"]),
+        ColorPalette(name: "Greys", colors: ["#000000", "#2B2B2B", "#555555", "#808080", "#AAAAAA", "#D5D5D5", "#FFFFFF"]),
+    ]
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([ColorPalette].self, from: data) {
+            palettes = list
+        }
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(palettes) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    func newPalette(with hex: String?) {
+        palettes.append(ColorPalette(name: "Palette \(palettes.count + 1)", colors: hex.map { [$0] } ?? []))
+    }
+}
+
+/// Sheet wrapper used on iPhone.
+struct ColorPanelSheet: View {
+    @ObservedObject var vm: EditorViewModel
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ColorPanel(vm: vm)
+                .navigationTitle("Colour")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// The colour panel: Disc, Classic, Harmony, Value and Palettes modes plus a
+/// row of recently used colours. Embedded in the iPad side panel, or shown as
+/// a sheet on iPhone.
+struct ColorPanel: View {
+    @ObservedObject var vm: EditorViewModel
+    @ObservedObject private var store = PaletteStore.shared
+    @AppStorage("colorPanelMode") private var modeRaw = ColorPanelMode.disc.rawValue
+    @AppStorage("harmonyKind") private var harmonyRaw = HarmonyKind.complementary.rawValue
+    @State private var hsba = HSBA(h: 0, s: 0, b: 0)
+    /// Hex last written by this panel (to tell our own writes from outside ones).
+    @State private var lastWritten = ""
+    @State private var hexText = ""
+    @State private var initial: Color = .black
+
+    private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
+    private var harmony: HarmonyKind { HarmonyKind(rawValue: harmonyRaw) ?? .complementary }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                modePicker
+                Group {
+                    switch mode {
+                    case .disc: discMode
+                    case .classic: classicMode
+                    case .harmony: harmonyMode
+                    case .value: valueMode
+                    case .palettes: palettesMode
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                recentRow
+            }
+            .padding(16)
+        }
+        .background(Theme.background)
+        .onAppear {
+            initial = vm.color
+            pull(UIColor(vm.color))
+        }
+        .onChange(of: UIColor(vm.color).hexString + "\(UIColor(vm.color).cgColor.alpha)") { _, _ in
+            let ui = UIColor(vm.color)
+            if ui.hexString + "\(ui.cgColor.alpha)" != lastWritten { pull(ui) }
+        }
+    }
+
+    // MARK: - State sync
+
+    private func pull(_ ui: UIColor) {
+        hsba = HSBA(ui, keepingHue: hsba.h)
+        hexText = ui.hexString
+        lastWritten = ui.hexString + "\(ui.cgColor.alpha)"
+    }
+
+    private func push(_ c: HSBA, exact: UIColor? = nil) {
+        hsba = c
+        let ui = exact ?? c.uiColor
+        lastWritten = ui.hexString + "\(ui.cgColor.alpha)"
+        hexText = ui.hexString
+        vm.color = Color(uiColor: ui)
+    }
+
+    private func set(hex: String) {
+        // Push the exact hex colour (not the HSB round trip) so the value the user typed
+        // or tapped is the value that paints.
+        let ui = UIColor(hex: hex).withAlphaComponent(hsba.a)
+        push(HSBA(ui, keepingHue: hsba.h), exact: ui)
+    }
+
+    // MARK: - Header + mode picker
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 0) {
+                Rectangle().fill(initial).accessibilityLabel("Previous colour")
+                Rectangle().fill(hsba.color).accessibilityLabel("Current colour")
+            }
+            .frame(width: 84, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.ink.opacity(0.15)))
+            Text(hsba.uiColor.hexString)
+                .font(.subheadline.monospaced())
+                .foregroundStyle(Theme.ink)
+                .accessibilityIdentifier("currentColorHex")
+            Spacer()
+        }
+    }
+
+    private var modePicker: some View {
+        HStack(spacing: 4) {
+            ForEach(ColorPanelMode.allCases) { m in
+                Button { modeRaw = m.rawValue } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: m.systemImage).font(.body)
+                        Text(m.title).font(.caption2)
+                    }
+                    .foregroundStyle(mode == m ? .white : Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(mode == m ? Theme.primary : Theme.surface,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(m.accessibilityLabel)
+                .accessibilityAddTraits(mode == m ? .isSelected : [])
+            }
+        }
+    }
+
+    // MARK: - Disc: hue ring + saturation/brightness square
+
+    private var discMode: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, 300)
+            let ring: CGFloat = 26
+            let r = side / 2
+            let inner = (r - ring - 10) * sqrt(2)
+            ZStack {
+                Circle()
+                    .strokeBorder(AngularGradient(colors: hueStops, center: .center), lineWidth: ring)
+                    .frame(width: side, height: side)
+                    .contentShape(Circle())
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
+                        let a = atan2(v.location.y - r, v.location.x - r)
+                        push(hsba.withHue(Double(a) / (2 * .pi)))
+                    })
+                    .accessibilityElement()
+                    .accessibilityLabel("Hue ring")
+                    .accessibilityValue("\(Int(hsba.h * 360)) degrees")
+                    .accessibilityAdjustableAction { dir in
+                        push(hsba.withHue(hsba.h + (dir == .increment ? 1 : -1) / 36))
+                    }
+                knob(Color(hue: hsba.h, saturation: 1, brightness: 1))
+                    .position(x: r + (r - ring / 2) * cos(hsba.h * 2 * .pi),
+                              y: r + (r - ring / 2) * sin(hsba.h * 2 * .pi))
+                    .allowsHitTesting(false)
+                sbSquare(width: inner, height: inner)
+                    .position(x: r, y: r)
+            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: 300)
+    }
+
+    private var hueStops: [Color] {
+        (0...12).map { Color(hue: Double($0) / 12, saturation: 1, brightness: 1) }
+    }
+
+    private func knob(_ fill: Color) -> some View {
+        Circle().fill(fill)
+            .frame(width: 22, height: 22)
+            .overlay(Circle().stroke(.white, lineWidth: 3))
+            .overlay(Circle().stroke(.black.opacity(0.3), lineWidth: 1).padding(-1.5))
+            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+    }
+
+    /// Saturation (x) × brightness (y) field for the current hue.
+    private func sbSquare(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            Color(hue: hsba.h, saturation: 1, brightness: 1)
+            LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
+            knob(hsba.color.opacity(1))
+                .position(x: hsba.s * width, y: (1 - hsba.b) * height)
+                .allowsHitTesting(false)
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            var c = hsba
+            c.s = Double(min(max(v.location.x / width, 0), 1))
+            c.b = Double(1 - min(max(v.location.y / height, 0), 1))
+            push(c)
+        })
+        .accessibilityElement()
+        .accessibilityLabel("Saturation and brightness")
+        .accessibilityValue("Saturation \(Int(hsba.s * 100)) percent, brightness \(Int(hsba.b * 100)) percent")
+        .accessibilityIdentifier("saturationBrightnessField")
+    }
+
+    // MARK: - Classic: SB square + hue and opacity sliders
+
+    private var classicMode: some View {
+        VStack(spacing: 14) {
+            GeometryReader { geo in
+                sbSquare(width: geo.size.width, height: geo.size.height)
+            }
+            .frame(height: 220)
+            GradientSlider(value: Binding(get: { hsba.h }, set: { push(hsba.withHue($0)) }),
+                           colors: hueStops, label: "Hue")
+            GradientSlider(value: Binding(get: { hsba.a }, set: { var c = hsba; c.a = max($0, 0.02); push(c) }),
+                           colors: [hsba.color.opacity(0), hsba.color.opacity(1)], label: "Opacity")
+        }
+    }
+
+    // MARK: - Harmony
+
+    private var harmonyMode: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Menu {
+                ForEach(HarmonyKind.allCases) { k in
+                    Button { harmonyRaw = k.rawValue } label: {
+                        Label(k.title, systemImage: harmony == k ? "checkmark" : "circle")
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(harmony.title).font(.subheadline.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+                .foregroundStyle(Theme.primary)
+            }
+            .accessibilityLabel("Harmony type, \(harmony.title)")
+
+            GeometryReader { geo in
+                let side = min(geo.size.width, 260)
+                let r = side / 2
+                ZStack {
+                    Circle().fill(AngularGradient(colors: hueStops, center: .center))
+                    Circle().fill(RadialGradient(colors: [.white, .white.opacity(0)], center: .center,
+                                                 startRadius: 0, endRadius: r))
+                    Circle().fill(Color.black.opacity(1 - hsba.b))
+                    ForEach(Array(harmonyColors.dropFirst().enumerated()), id: \.offset) { _, c in
+                        knob(c.color).scaleEffect(0.75)
+                            .position(wheelPoint(c, r: r))
+                    }
+                    knob(hsba.color).position(wheelPoint(hsba, r: r))
+                }
+                .frame(width: side, height: side)
+                .contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    let dx = v.location.x - r, dy = v.location.y - r
+                    var c = hsba.withHue(Double(atan2(dy, dx)) / (2 * .pi))
+                    c.s = Double(min(hypot(dx, dy) / r, 1))
+                    push(c)
+                })
+                .frame(maxWidth: .infinity)
+                .accessibilityElement()
+                .accessibilityLabel("Harmony wheel")
+            }
+            .frame(height: 260)
+            GradientSlider(value: Binding(get: { hsba.b }, set: { var c = hsba; c.b = $0; push(c) }),
+                           colors: [.black, Color(hue: hsba.h, saturation: hsba.s, brightness: 1)],
+                           label: "Brightness")
+            HStack(spacing: 10) {
+                ForEach(Array(harmonyColors.enumerated()), id: \.offset) { i, c in
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.color)
+                        .frame(height: 40)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink.opacity(0.15)))
+                        .swatchTap(i == 0 ? "Main colour" : "Harmony colour \(i)") { push(c) }
+                }
+            }
+        }
+    }
+
+    private var harmonyColors: [HSBA] {
+        [hsba] + harmony.offsets.map { hsba.withHue(hsba.h + $0) }
+    }
+
+    private func wheelPoint(_ c: HSBA, r: CGFloat) -> CGPoint {
+        let a = c.h * 2 * .pi
+        return CGPoint(x: r + r * c.s * cos(a), y: r + r * c.s * sin(a))
+    }
+
+    // MARK: - Value: HSB, RGB, hex
+
+    private var valueMode: some View {
+        let ui = hsba.uiColor
+        var rr: CGFloat = 0, gg: CGFloat = 0, bb: CGFloat = 0, aa: CGFloat = 0
+        ui.getRed(&rr, green: &gg, blue: &bb, alpha: &aa)
+        return VStack(alignment: .leading, spacing: 10) {
+            valueRow("H", Binding(get: { hsba.h * 360 }, set: { push(hsba.withHue($0 / 360)) }), 0...360, "°", id: "Hue")
+            valueRow("S", Binding(get: { hsba.s * 100 }, set: { var c = hsba; c.s = $0 / 100; push(c) }), 0...100, "%", id: "Saturation")
+            valueRow("B", Binding(get: { hsba.b * 100 }, set: { var c = hsba; c.b = $0 / 100; push(c) }), 0...100, "%", id: "Brightness")
+            Divider()
+            valueRow("R", Binding(get: { Double(rr) * 255 }, set: { setRGB(r: $0 / 255, g: Double(gg), b: Double(bb)) }), 0...255, "", id: "Red")
+            valueRow("G", Binding(get: { Double(gg) * 255 }, set: { setRGB(r: Double(rr), g: $0 / 255, b: Double(bb)) }), 0...255, "", id: "Green")
+            valueRow("B", Binding(get: { Double(bb) * 255 }, set: { setRGB(r: Double(rr), g: Double(gg), b: $0 / 255) }), 0...255, "", id: "Blue")
+            Divider()
+            HStack {
+                Text("Hex").font(.subheadline.weight(.semibold)).frame(width: 40, alignment: .leading)
+                TextField("#RRGGBB", text: $hexText)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("hexField")
+                    .accessibilityLabel("Hex colour")
+                    .onSubmit { applyHex() }
+                Button("Set") { applyHex() }
+                    .accessibilityLabel("Apply hex colour")
+            }
+        }
+    }
+
+    private func applyHex() {
+        var s = hexText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !s.hasPrefix("#") { s = "#" + s }
+        let digits = s.dropFirst()
+        guard digits.count == 6, digits.allSatisfy({ $0.isHexDigit }) else { hexText = hsba.uiColor.hexString; return }
+        set(hex: s)
+    }
+
+    private func setRGB(r: Double, g: Double, b: Double) {
+        let ui = UIColor(red: r, green: g, blue: b, alpha: hsba.a)
+        push(HSBA(ui, keepingHue: hsba.h))
+    }
+
+    private func valueRow(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>,
+                          _ unit: String, id: String? = nil) -> some View {
+        HStack(spacing: 10) {
+            Text(name).font(.subheadline.weight(.semibold)).frame(width: 18)
+            Slider(value: value, in: range)
+                .accessibilityLabel(id ?? name)
+            Text("\(Int(value.wrappedValue.rounded()))\(unit)")
+                .font(.caption.monospacedDigit())
+                .frame(width: 46, alignment: .trailing)
+        }
+    }
+
+    // MARK: - Palettes
+
+    private var palettesMode: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("MY PALETTES").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
+                Spacer()
+                Button {
+                    store.newPalette(with: hsba.uiColor.hexString)
+                } label: { Label("New Palette", systemImage: "plus") .font(.subheadline) }
+                .accessibilityLabel("New palette")
+            }
+            if store.palettes.isEmpty {
+                Text("Create a palette to keep colours you use often. It starts with the current colour.")
+                    .font(.caption).foregroundStyle(Theme.mutedInk)
+            }
+            ForEach(store.palettes) { palette in
+                paletteView(palette, editable: true)
+            }
+            Text("BUILT-IN").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
+            ForEach(PaletteStore.builtIn) { palette in
+                paletteView(palette, editable: false)
+            }
+        }
+    }
+
+    private func paletteView(_ palette: ColorPalette, editable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(palette.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                Spacer()
+                if editable {
+                    Button {
+                        if let i = store.palettes.firstIndex(where: { $0.id == palette.id }) {
+                            let hex = hsba.uiColor.hexString
+                            if !store.palettes[i].colors.contains(hex) { store.palettes[i].colors.append(hex) }
+                        }
+                    } label: { Image(systemName: "plus.circle") }
+                    .accessibilityLabel("Add current colour to \(palette.name)")
+                    Button(role: .destructive) {
+                        store.palettes.removeAll { $0.id == palette.id }
+                    } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("Delete \(palette.name)")
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
+                ForEach(Array(palette.colors.enumerated()), id: \.offset) { _, hex in
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: hex))
+                        .frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
+                        .swatchTap("Swatch \(hex)") { set(hex: hex) }
+                    .contextMenu {
+                        if editable {
+                            Button(role: .destructive) {
+                                if let i = store.palettes.firstIndex(where: { $0.id == palette.id }) {
+                                    store.palettes[i].colors.removeAll { $0 == hex }
+                                }
+                            } label: { Label("Remove Colour", systemImage: "minus.circle") }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: - Recent
+
+    private var recentRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("RECENT").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
+            if vm.recentColors.isEmpty {
+                Text("Colours you paint with appear here.").font(.caption).foregroundStyle(Theme.mutedInk)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(vm.recentColors, id: \.self) { hex in
+                            Circle().fill(Color(hex: hex)).frame(width: 30, height: 30)
+                                .overlay(Circle().stroke(Theme.ink.opacity(0.2)))
+                                .swatchTap("Recent colour \(hex)") { set(hex: hex) }
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("recentColors")
+    }
+}
+
+private extension HSBA {
+    func withAlpha(_ a: Double) -> HSBA { var c = self; c.a = a; return c }
+}
+
+/// Horizontal slider over a gradient track (hue / opacity / brightness).
+struct GradientSlider: View {
+    @Binding var value: Double
+    var colors: [Color]
+    var label: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .overlay(Capsule().stroke(Theme.ink.opacity(0.15)))
+                Circle().fill(.white)
+                    .frame(width: 26, height: 26)
+                    .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                    .offset(x: CGFloat(value) * (w - 26))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                value = Double(min(max((v.location.x - 13) / max(w - 26, 1), 0), 1))
+            })
+        }
+        .frame(height: 28)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int(value * 100)) percent")
+        .accessibilityAdjustableAction { dir in
+            value = min(1, max(0, value + (dir == .increment ? 0.05 : -0.05)))
+        }
+    }
+}
+
+
+/// Colour swatches are plain shapes with an exact tap area. (Small plain-style
+/// `Button`s laid out side by side in a grid had enlarged, overlapping hit areas
+/// on iPad, so a tap on one swatch picked its right-hand neighbour.)
+private extension View {
+    func swatchTap(_ label: String, action: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+}

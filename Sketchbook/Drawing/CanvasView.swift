@@ -61,9 +61,15 @@ struct CanvasView: UIViewRepresentable {
     /// Reports the live zoom scale + content offset so sibling layers render
     /// in register with the canvas content.
     var onViewportChange: ((CGFloat, CGPoint) -> Void)?
-    /// Brush stroke effects (glow, bristles, sparkle trails …), applied to the
-    /// strokes a tool-up just finished. Never applied to undo/lasso changes.
-    var strokeProcessor: (([PKStroke]) -> [PKStroke])?
+    /// Finished-stroke pipeline (smoothing, Shape Snap, brush effects …),
+    /// applied to the strokes a tool-up just finished, with the tool-up time
+    /// (Shape Snap measures the end-of-stroke hold from it). Never applied to
+    /// undo/lasso changes.
+    var strokeProcessor: (([PKStroke], Date) -> [PKStroke])?
+    /// Finger touch-and-hold eyedropper (only when fingers don't draw).
+    var eyedropperEnabled: Bool = false
+    /// Eyedropper callback: gesture state + location in DRAWING coordinates.
+    var onEyedropper: ((UIGestureRecognizer.State, CGPoint) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -91,6 +97,17 @@ struct CanvasView: UIViewRepresentable {
             tap.delegate = context.coordinator
             canvas.addGestureRecognizer(tap)
         }
+
+        // Finger touch-and-hold → eyedropper (enabled only while fingers
+        // don't draw, so it never fights a finger stroke).
+        let hold = UILongPressGestureRecognizer(target: context.coordinator,
+                                                action: #selector(Coordinator.handleEyedropper(_:)))
+        hold.minimumPressDuration = 0.45
+        hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        hold.delegate = context.coordinator
+        hold.isEnabled = eyedropperEnabled
+        canvas.addGestureRecognizer(hold)
+        context.coordinator.eyedropperRecognizer = hold
 
         canvas.drawing = drawing
         context.coordinator.lastPushedUp = drawing
@@ -129,6 +146,7 @@ struct CanvasView: UIViewRepresentable {
             coord.lastPushedUp = drawing
         }
         applyConfig(canvas)
+        coord.eyedropperRecognizer?.isEnabled = eyedropperEnabled
         // Fit the fixed-size drawing canvas into the on-screen frame using
         // PencilKit's own zoom (NOT a SwiftUI .scaleEffect, which breaks Pencil
         // touch handling). Drawing stays in canvasSize coordinates.
@@ -187,6 +205,9 @@ struct CanvasView: UIViewRepresentable {
         private var scrollReEnableWork: DispatchWorkItem?
         /// One page flip per drag gesture.
         private var pullFired = false
+        /// When the tool last lifted (Shape Snap hold detection).
+        var toolUpDate = Date()
+        weak var eyedropperRecognizer: UILongPressGestureRecognizer?
 
         init(_ parent: CanvasView) {
             self.parent = parent
@@ -205,6 +226,19 @@ struct CanvasView: UIViewRepresentable {
         @objc func handleThreeFingerTap(_ gr: UITapGestureRecognizer) {
             guard gr.state == .ended, !isDrawing else { return }
             parent.onThreeFingerTap?()
+        }
+
+        @objc func handleEyedropper(_ gr: UILongPressGestureRecognizer) {
+            guard let canvas = gr.view as? PKCanvasView else { return }
+            let p = gr.location(in: canvas)
+            let z = max(canvas.zoomScale, 0.0001)
+            // Freeze panning while sampling so moving the loupe doesn't scroll.
+            switch gr.state {
+            case .began: canvas.isScrollEnabled = false
+            case .ended, .cancelled, .failed: canvas.isScrollEnabled = true
+            default: break
+            }
+            parent.onEyedropper?(gr.state, CGPoint(x: p.x / z, y: p.y / z))
         }
 
         // Allow our taps to coexist with PencilKit's own gestures.
@@ -327,6 +361,7 @@ struct CanvasView: UIViewRepresentable {
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = false
             pendingToolStroke = true
+            toolUpDate = Date()
             commit(canvasView)
             // Wait a short grace period before re-enabling scroll: between
             // strokes the pencil lifts for a fraction of a second while the palm
@@ -363,7 +398,7 @@ struct CanvasView: UIViewRepresentable {
                 if let process = parent.strokeProcessor {
                     let added = Array(newDrawing.strokes[lastStrokeCount...])
                     newDrawing.strokes.removeLast(added.count)
-                    newDrawing.strokes.append(contentsOf: process(added))
+                    newDrawing.strokes.append(contentsOf: process(added, toolUpDate))
                     changed = true
                 }
             }

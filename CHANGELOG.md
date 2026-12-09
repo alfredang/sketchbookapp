@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.8]
+- Pens and brushes now draw differently from one another. Each brush has its own size range and its own response to Apple Pencil pressure and drawing speed: Studio Pen swells and tapers, Gel Pen draws a bold even line with round ends, Brush Pen goes from hairline to bold and thins on fast strokes, Technical Pen is a crisp hairline, Monoline keeps an even width, and Fountain Pen follows its angled nib. Brush previews show each brush's real line.
+- Brush Settings adds Apple Pencil Pressure to Size and Pressure to Opacity, and Speed to Size, for every ink brush.
+- Shape Snap: at the end of a stroke, hold your finger or Apple Pencil still for half a second before lifting, and the stroke becomes a clean line, arc, circle, ellipse, rectangle, square, triangle or polygon in the same ink, colour and width. One undo step. Turn it off in the Actions menu.
+- Stroke Smoothing: strokes are smoothed when you lift, with stronger defaults for inking and calligraphy brushes. Set the amount per brush in Brush Settings.
+- Brush Settings: open from the brush library to set each brush's size range, opacity, smoothing and taper, plus spacing, scatter and size jitter for particle brushes. Saved per brush, with Reset.
+- Eyedropper: touch and hold the canvas with a finger (when finger drawing is off), or touch and hold the square in the left sidebar (or tap it and choose Eyedropper), then touch the canvas. A loupe shows the colour under your finger; release to pick it.
+- New colour panel: tap the colour button for Disc, Classic, Harmony (complementary, split complementary, analogous, triadic, tetradic), Value (HSB, RGB and hex) and Palettes, with built-in palettes, your own saved palettes and a row of recent colours.
+- Colour Drop: drag the colour button onto the canvas and release over an area to fill it with the current colour. Undoable.
+- Layers: Alpha Lock (paint only where the layer already has paint), Fill Reference (the fill tool uses that layer's lines as boundaries while you colour on another layer) and Duplicate in the layer menu and Layer Options.
+- Selection: the Select tool now has Freehand, Rectangle and Ellipse modes and Invert. Move, scale and rotate the selection with handles, or flip, rotate 45 degrees, duplicate or delete it.
+- Transform: Freeform, Uniform and Distort, plus Flip Horizontal, Flip Vertical and Rotate 45 degrees, for a selection or the whole layer.
+- Replay: Actions > Replay plays back how the page was drawn, stroke by stroke, with play and pause, a scrubber and 0.5x to 4x speed.
+- Text: Actions > Add Text adds a text layer with your choice of font, size, weight and colour. Drag it into place, and edit or move it again from the layer menu.
+
 ## [1.7]
 - New brush library with about 170 brushes in 20 categories, including Sparkles, Sketching, Inking, Painting, Airbrushing, Spray Paints, Textures, Elements, Luminance, Organic, Water and Retro. Every brush shows a live stroke preview.
 - Sparkle and particle brushes: scatter stars, hearts, glitter, confetti, flowers, leaves, snow, rain and bubbles, plus pens that leave a trail of stars or hearts beside the line.

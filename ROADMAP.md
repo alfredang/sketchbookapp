@@ -29,8 +29,9 @@ approved on the App Store).
 
 ## P1 — Quality / UX
 
-- **Brush-size label is nominal.** Since 1.2 the size slider value is mapped onto each
-  ink's `validWidthRange`, so the `"NN pt"` label is no longer the literal point width.
+- **Brush-size label is nominal.** The size slider value is mapped onto each brush's own
+  size range (`BrushType.nativeSizeRange`, 1.8), so the `"NN pt"` label is not the literal
+  point width.
   Either show the resolved width per brush or relabel the control (e.g. a 1–100% scale).
   See `BrushType.tool(color:width:)` in
   [Sketchbook/Models/BrushType.swift](Sketchbook/Models/BrushType.swift).
@@ -58,10 +59,11 @@ approved on the App Store).
   PencilKit's zoomScale so overlay tools work zoomed-in.
 - Adjustments (1.4) bake the active layer's strokes into a raster image on Apply
   (same as filters) — layer becomes non-editable ink afterwards.
-- Stroke stabilization / smoothing options.
+- ~~Stroke stabilization / smoothing options~~ — shipped in 1.8 (Stroke Smoothing).
 - Export to PDF (multi-page) and per-page PNG.
-- Selection transform (move/scale/rotate) beyond PencilKit's lasso.
-- Brush customization (opacity / texture) UI.
+- ~~Selection transform (move/scale/rotate) beyond PencilKit's lasso~~ — shipped in 1.8.
+- ~~Brush customization (opacity / texture) UI~~ — 1.8 Brush Settings (size range, opacity,
+  smoothing, taper, particle spacing/scatter/jitter); textures still open.
 
 ---
 _Last updated alongside the 1.2 (build 11) submission._
@@ -82,7 +84,7 @@ Shipped in this build (original implementations; no third-party brush assets):
   size/opacity sidebar with undo/redo on the canvas edge.
 
 Follow-ups:
-- **Alpha Lock** per layer (not implemented yet).
+- ~~**Alpha Lock** per layer~~ — shipped in 1.8.
 - Particle (stamp) brushes reset zoom on select, like Stardust before them.
 - Stroke effects are applied when the stroke ends (PencilKit appends the stroke after
   `canvasViewDidEndUsingTool`, hence `Coordinator.pendingToolStroke`) — the live stroke
@@ -91,3 +93,62 @@ Follow-ups:
   PencilKit's pen thins ink for fast (1/240 s) point spacing, which made dots/stamps
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
+
+## 1.8 — Studio tools (build 22, in progress)
+
+Shipped in this build (all original implementations; generic feature names):
+- **Shape Snap** — hold the tool still for ~0.45 s before lifting and the finished stroke
+  is replaced by a clean line, arc, circle, ellipse, triangle, rectangle, square or
+  polygon in the same ink, colour and width (one undo step). `ShapeRecognizer` (fit) +
+  `StrokeProcessing.snap/endHoldDuration`; toggle in the overflow menu.
+- **Stroke Smoothing** — per-brush 0–100 % (binomial smoothing with pinned endpoints,
+  pressure/width preserved) plus optional taper; category defaults (inking 45 %,
+  calligraphy 55 %). `StrokeProcessing.smooth`.
+- **Brush dynamics** (Procreate Brush Studio model) — every brush has its own size range
+  (Max/Min Size) and Pressure → Size/Opacity, Speed → Size/Opacity, size/opacity Jitter,
+  taper and StreamLine defaults (`BrushDynamics`, `BrushType+Dynamics.swift`), applied on
+  lift by `BrushDynamicsEngine` after smoothing and before effects. Fixes the pens all
+  looking alike (Studio / Gel / Brush Pen were the same `.pen` ink at the same width).
+  Monoline, Technical Pen and Fineliner moved to `.pen` ink (`.monoline` renders faint
+  grey at hairline widths and caps its width). Previews draw a pressure/speed-varying
+  stroke through the same engine.
+- **Brush Settings** sheet — size range, opacity, smoothing, taper, Pressure → Size /
+  Opacity, Speed → Size, and spacing /
+  scatter / size jitter for particle brushes; saved per brush id (`BrushSettingsStore`,
+  UserDefaults `brushSettings.v1`), "Custom" badge, Reset.
+- **Eyedropper** — touch-and-hold the canvas (when finger drawing is off) or long-press /
+  menu on the sidebar modify square; loupe ring; samples the composited artwork via
+  `LayerCompositor` (`ColorSampler`).
+- **Colour panel** — Disc, Classic, Harmony (complementary / split / analogous /
+  triadic / tetradic), Value (HSB, RGB, hex) and Palettes (built-in + user palettes in
+  UserDefaults `userPalettes.v1`), recent colours row. `ColorPanel.swift`.
+- **Colour Drop** — drag the colour button onto the canvas to flood-fill (own undo step).
+- **Layers** — Alpha Lock, Fill Reference (layer used as the fill boundary), Duplicate.
+- **Selection** — Freehand / Rectangle / Ellipse + Invert; move, scale, rotate;
+  Transform modes Freeform / Uniform / Distort; Flip H/V; Rotate 45°.
+- **Replay** (Actions → Replay) — progressive reveal by stroke creation time, play /
+  pause, scrubber, 0.5–4× speed.
+- **Text** (Actions → Add Text) — text layers stored as an image layer plus their
+  editable source (`TextLayerInfo`): font, size, bold, colour, move.
+
+Known limitations / follow-ups:
+- Shape Snap replaces the stroke on lift; there is no live preview while holding.
+- **Alpha Lock bakes the layer to raster** (painting is composited source-atop into the
+  layer image), so the layer's vector strokes are no longer individually editable.
+- Selection transforms drop the layer's `placedShapes` records, so tapping an earlier
+  vector shape with Fill falls back to a raster flood fill.
+- Selection replaces PencilKit's lasso (no system Cut/Copy callout).
+- Raster distort uses `CIPerspectiveTransform`; stroke distort maps each point. The
+  live Distort preview is a projected bitmap, so strokes look soft/thick until applied.
+- Replay ignores clipping masks; raster content without a timestamp appears at the start.
+- Layer groups remain the earlier name-based grouping (not expanded in 1.8).
+- Text layers are full-canvas images; editing re-renders the image.
+- Particle/stamp brushes are not smoothed or snapped.
+- Brush dynamics apply on lift: while drawing, the live stroke is PencilKit's own ink
+  (e.g. a Gel Pen line shows pressure variation until the Pencil lifts). No tilt → size
+  mapping beyond what PencilKit's pencil/crayon inks do natively.
+- The Size options popover (sidebar square) now stays a popover on iPhone
+  (`presentationCompactAdaptation(.popover)`) instead of becoming a sheet.
+- User palettes created by UI tests persist in the simulator's UserDefaults.
+- Debug-only stroke lab: launch with `SIMCTL_CHILD_STROKE_LAB_PATH=<png>` to render the
+  Shape Snap / smoothing sheet (UI tests can only verify the Line snap).

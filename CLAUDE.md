@@ -74,6 +74,34 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   particles vanish. Check every brush with the DEBUG contact sheet
   (`SIMCTL_CHILD_BRUSH_SHEET_PATH=<png> xcrun simctl launch …`).
 
+- **Brush dynamics** (1.8): brushes sharing a PencilKit ink differ through
+  `BrushDynamics` (own size range, pressure/speed → size/opacity, jitter, taper,
+  StreamLine; overrides in `BrushType+Dynamics.swift`). A new brush must get distinct
+  dynamics, not just a different `defaultWidth`, and be checked on the contact sheet.
+  Pressure is normalised per stroke (`force / max force`); finger strokes count as full
+  pressure. Avoid `.monoline` ink for hairlines (renders faint grey, caps width) — use
+  `.pen` with `pressureSize: 0`.
+- **Stroke post-processing** (1.8): `CanvasView.strokeProcessor` gets the finished strokes
+  plus the tool-up `Date`; Shape Snap (hold ≥ `StrokeProcessing.snapHoldDuration`) or
+  StreamLine smoothing, then `BrushDynamicsEngine` (pressure/speed/jitter/taper), then
+  brush effects, all in one commit = one undo step. Keep it pure
+  (no model writes inside it; UI feedback via `Task { @MainActor … }`).
+- **Selection sessions** (1.8): the selected strokes are hidden from the live canvas via
+  `vm.canvasDrawing` and previewed in `SelectionOverlay`; nothing touches the model until
+  `commitSelection()` (one snapshot). Commit before page/layer switches, tool changes and Back.
+- **Alpha Lock bakes to raster**: painting on an alpha-locked layer is composited
+  source-atop into the layer image and the strokes are cleared.
+- Hex colours: `UIColor.hexString` rounds; the colour panel pushes the exact
+  `UIColor(hex:)` for typed/tapped hex values (no HSB round trip).
+- Don't detect "strokes were appended" with `PKDrawing(strokes: prefix) == old` (a rebuilt
+  `PKDrawing` doesn't compare equal); compare per-stroke `path.creationDate`/count as in
+  `activeDrawing`'s setter (Alpha Lock and recent colours depend on it).
+- Colour swatches use `swatchTap` (shape + `onTapGesture` + button trait), not small
+  plain-style `Button`s in a grid: those got overlapping hit areas on iPad and a tap picked
+  the right-hand neighbour.
+- After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
+  generation time).
+
 ## Follow-ups / future work
 
 See **[ROADMAP.md](ROADMAP.md)** for the tracked backlog. **1.5** (in review) fixed the
