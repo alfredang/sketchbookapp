@@ -163,6 +163,81 @@ final class LiveStrokeUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
     }
 
+    /// Strokes drawn in quick succession: each one is committed exactly
+    /// once (the "extra / duplicated lines" report), none is lost, and none
+    /// is left with its hidden live ink. Needs `TEST_RUNNER_STROKE_DIAG_DIR`
+    /// for the stroke count; without it, checks only that drawing works.
+    func testQuickStrokesCommitOnceEach() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
+        let diag = ProcessInfo.processInfo.environment["STROKE_DIAG_DIR"]
+        if let diag {
+            try? FileManager.default.removeItem(atPath: diag + "/canvas.txt")
+            app.launchEnvironment["STROKE_DIAG_DIR"] = diag
+        }
+        app.launchArguments += ["-fingerDrawing", "YES"]
+        app.launch()
+        let newButton = app.buttons["New Sketch"].firstMatch
+        if newButton.waitForExistence(timeout: 8) { newButton.tap() } else { app.buttons["New"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["Create"].waitForExistence(timeout: 5))
+        app.buttons["Create"].firstMatch.tap()
+        sleep(2)
+
+        var drawn = 0
+        for (brush, category) in [("Studio Pen", "Inking"), ("Neon", "Luminance")] {
+            pickBrush(app, brush: brush, category: category)
+            let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+            let target: XCUIElement = canvas.exists ? canvas : app
+            // A zigzag of short strokes with no pause between them.
+            for i in 0..<6 {
+                let x = 0.2 + CGFloat(i) * 0.1, y: CGFloat = brush == "Neon" ? 0.6 : 0.3
+                let a = target.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+                let z = target.coordinate(withNormalizedOffset: CGVector(dx: x + 0.07, dy: y + (i.isMultiple(of: 2) ? 0.12 : -0.12)))
+                a.press(forDuration: 0.02, thenDragTo: z, withVelocity: 900, thenHoldForDuration: 0)
+            }
+            drawn += brush == "Neon" ? 0 : 6
+            sleep(2)
+        }
+        XCTAssertTrue(app.buttons["Undo"].firstMatch.isEnabled, "strokes should be undoable")
+
+        guard let diag else { return }
+        sleep(2)
+        let log = try String(contentsOfFile: diag + "/canvas.txt", encoding: .utf8)
+        let settled = log.split(separator: "\n").filter { $0.contains("-settled") && $0.contains("strokes=") }
+        let last = try XCTUnwrap(settled.last, "no settled probe line")
+        func field(_ name: String, in line: Substring) -> Int? {
+            line.split(separator: " ").first { $0.hasPrefix(name + "=") }.flatMap { Int($0.dropFirst(name.count + 1)) }
+        }
+        XCTAssertEqual(field("hidden", in: last), 0, "a stroke kept its hidden live ink: \(last)")
+        // Studio Pen: one stroke per touch. Neon (glow): each touch commits
+        // its glow layers, the same number every time.
+        let total = try XCTUnwrap(field("strokes", in: last))
+        XCTAssertEqual((total - drawn) % 6, 0, "Neon strokes committed unevenly: \(last)")
+        XCTAssertGreaterThan(total, drawn, "Neon strokes missing: \(last)")
+        let afterPen = settled.first { field("strokes", in: $0) == drawn }
+        XCTAssertNotNil(afterPen, "Studio Pen did not commit exactly \(drawn) strokes:\n\(settled.joined(separator: "\n"))")
+    }
+
+    private func pickBrush(_ app: XCUIApplication, brush: String, category: String) {
+        if !app.buttons["\(category) brushes"].firstMatch.exists {
+            app.buttons["Brushes"].firstMatch.tap()
+            sleep(1)
+        }
+        app.buttons["\(category) brushes"].firstMatch.tap()
+        sleep(1)
+        let b = app.buttons[brush].firstMatch
+        var tries = 0
+        while !(b.waitForExistence(timeout: 2) && b.isHittable) && tries < 6 {
+            let col = app.scrollViews.element(boundBy: max(app.scrollViews.count - 1, 0))
+            col.swipeUp(velocity: .slow); tries += 1
+        }
+        XCTAssertTrue(b.exists, "missing brush \(brush)")
+        b.tap()
+        sleep(1)
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 1) { done.tap(); sleep(1) }
+    }
+
     private func draw(_ app: XCUIApplication, brush: String, category: String,
                       from: (CGFloat, CGFloat), to: (CGFloat, CGFloat)) {
         if !app.buttons["\(category) brushes"].firstMatch.exists {

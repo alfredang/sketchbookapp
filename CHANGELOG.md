@@ -1,6 +1,7 @@
 # Changelog
 
 ## [1.10]
+- Quick strokes drawn one after another no longer leave a duplicate line or lose a stroke: each stroke now keeps exactly the line you drew.
 - Strokes no longer change when you lift Apple Pencil or your finger. Pressure, speed, taper, smoothing and brush effects such as glow, bristles and sparkles now appear while you draw, so the line you see is the line you keep. With Shape Snap on, the clean shape appears while you hold still.
 - Particle brushes such as Star Scatter, Rainbow Stars, Hearts, Glitter and Snowflakes keep their crisp shapes when you lift: stars, hearts, squares and triangles no longer turn into soft, rounded smudges, and see-through particles stay even instead of blotchy.
 - iPad: Undo and Cast buttons in the top bar, and a one-finger double-tap on the canvas undoes while finger drawing is off. Double-tap Apple Pencil to undo, or choose Switch to Eraser or Do Nothing in Pressure and Smoothing.

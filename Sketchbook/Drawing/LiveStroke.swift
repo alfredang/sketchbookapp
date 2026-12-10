@@ -61,6 +61,35 @@ extension PKStroke {
     }
 }
 
+/// A lifted stroke's live output, waiting for PencilKit to append the stroke
+/// it belongs to. PencilKit appends a stroke only after the tool lifts, and
+/// when strokes follow each other quickly, after the NEXT one has begun:
+/// matching by start point (not "the last stroke") keeps each output on its
+/// own stroke, so none is lost or left doubled.
+struct FinishedLive {
+    /// Seconds an output waits for its stroke.
+    static let lifetime: CFTimeInterval = 2.5
+
+    var start: CGPoint
+    var date: Date
+    var tolerance: CGFloat
+    var output: LiveStrokeOutput
+    /// The output's image, shown until PencilKit renders the commit.
+    var view: UIImageView?
+    var time: CFTimeInterval
+
+    func matches(_ stroke: PKStroke) -> Bool {
+        abs(stroke.path.creationDate.timeIntervalSince(date)) < 1
+            && Self.starts(stroke, near: start, tolerance: tolerance)
+    }
+
+    static func starts(_ stroke: PKStroke, near point: CGPoint?, tolerance: CGFloat = 12) -> Bool {
+        guard let point, let first = stroke.path.first else { return false }
+        let p = first.location.applying(stroke.transform)
+        return hypot(p.x - point.x, p.y - point.y) <= tolerance
+    }
+}
+
 // MARK: - Building a stroke from samples
 
 enum LiveStrokeBuilder {

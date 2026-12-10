@@ -109,6 +109,10 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   overlay only adds effect extras. The ruler disables the live path (PencilKit snaps ruler
   strokes itself). Verify with `LiveStrokeUITests` + `TEST_RUNNER_STROKE_DIAG_DIR`
   (`canvas.txt` must show `changed=0`).
+  PencilKit can append a stroke AFTER the next one has begun: each lifted stroke's output is
+  queued as a `FinishedLive` and committed only onto the appended stroke that starts where it
+  started (same `creationDate`); never a single "last output" slot (it put stroke 2's output
+  on stroke 1: lost or doubled lines). `testQuickStrokesCommitOnceEach` checks the counts.
 - **Particle (stamp) brushes** (1.10): the drag preview draws each particle's BAKED
   strokes (`StampEngine.prepared` → `StampParticle.preview`), never a separate SwiftUI
   shape, and `endSprinkle` commits those same strokes. Build each particle as ONE stroke

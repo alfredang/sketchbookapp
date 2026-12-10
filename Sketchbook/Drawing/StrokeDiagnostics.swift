@@ -120,6 +120,11 @@ enum CanvasProbe {
             }
         }
         var line = "canvas-\(counter)-\(tag): brush=\(label.isEmpty ? "-" : label) darkPixels=\(n)"
+        if let canvas = view as? PKCanvasView {
+            // Stroke count, and strokes left with hidden (invisible) live ink.
+            let strokes = canvas.drawing.strokes
+            line += " strokes=\(strokes.count) hidden=\(strokes.filter(\.hasHiddenInk).count)"
+        }
         if tag == "live" {
             livePixels = buf
         } else if livePixels.count == buf.count {

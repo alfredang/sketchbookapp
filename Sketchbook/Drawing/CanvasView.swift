@@ -240,7 +240,10 @@ struct CanvasView: UIViewRepresentable {
         /// Set when a tool lifts: PencilKit appends the finished stroke to
         /// the drawing only AFTER `canvasViewDidEndUsingTool`, so brush
         /// effects are applied on the next commit that sees new strokes.
-        var pendingToolStroke = false
+        ///
+        /// A count, not a flag: when strokes follow each other quickly
+        /// PencilKit can append a stroke after the NEXT one has begun.
+        var pendingToolStrokes = 0
         /// True while we are programmatically assigning `canvas.drawing` from the
         /// binding, so the resulting delegate callback doesn't echo it back.
         var isPullingIn = false
@@ -274,8 +277,11 @@ struct CanvasView: UIViewRepresentable {
         private var sessionToolBegan = false
         private var liveDirty = false
         private var lastHoldReached = false
-        /// The output on lift: exactly what the last frame showed.
-        private var liveFinal: LiveStrokeOutput?
+        /// Lifted strokes whose live output waits for PencilKit to append
+        /// the stroke it belongs to (matched by where the stroke starts).
+        private var finished: [FinishedLive] = []
+        /// The `FinishedLive.date` whose output the overlay is showing.
+        private var overlayOwner: Date?
         private var awaitingRender = false
         private var overlayClearWork: DispatchWorkItem?
         /// `startDate` of the capture the current session belongs to.
@@ -436,7 +442,6 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = true
-            pendingToolStroke = false
             if capture?.isTracking == true, sessionPipeline != nil {
                 sessionToolBegan = true
                 liveDirty = true
@@ -449,11 +454,20 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = false
-            pendingToolStroke = true
+            pendingToolStrokes += 1
             toolUpDate = Date()
             // PencilKit ended the stroke while the touch goes on (it became a
-            // scroll or pinch): drop the live preview.
-            if capture?.isTracking == true { abortLiveStroke() }
+            // scroll or pinch): drop the live preview. Checked on the next
+            // run-loop turn: PencilKit's recognizer may simply have handled
+            // this touch's end before the capture recognizer did.
+            if let capture, capture.isTracking {
+                let session = capture.startDate
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let capture = self.capture,
+                          capture.isTracking, capture.startDate == session else { return }
+                    self.abortLiveStroke()
+                }
+            }
             commit(canvasView)
             // Wait a short grace period before re-enabling scroll: between
             // strokes the pencil lifts for a fraction of a second while the palm
@@ -485,26 +499,48 @@ struct CanvasView: UIViewRepresentable {
 
             // Brush effects: replace the strokes just drawn with their
             // processed versions (only for a real tool-up, never undo/lasso).
-            if pendingToolStroke, newDrawing.strokes.count > lastStrokeCount {
-                pendingToolStroke = false
+            if newDrawing.strokes.count > lastStrokeCount {
                 let added = Array(newDrawing.strokes[lastStrokeCount...])
-                if let live = takeLiveOutput() {
-                    // Commit exactly what the overlay showed.
+                if pendingToolStrokes > 0 || !finished.isEmpty || added.contains(where: \.hasHiddenInk) {
+                    queueFinishedCapture()
+                    var result: [PKStroke] = []
+                    var usedLive = false
+                    for stroke in added {
+                        if let i = finished.firstIndex(where: { $0.matches(stroke) }) {
+                            // Commit exactly what the overlay showed, for the
+                            // stroke it was drawn for.
+                            let entry = finished.remove(at: i)
+                            if !entry.output.replacesLine { result.append(revealed(stroke)) }
+                            result += entry.output.strokes
+                            if let view = entry.view { retiring.append(view) }
+                            usedLive = true
+                            pendingToolStrokes = max(pendingToolStrokes - 1, 0)
+                        } else if pendingToolStrokes > 0 {
+                            // A tool stroke drawn without the live path.
+                            pendingToolStrokes -= 1
+                            if let capture, capture.isTracking, sessionPipeline != nil,
+                               FinishedLive.starts(stroke, near: capture.samples.first?.location) {
+                                // PencilKit already appended the stroke the
+                                // capture is still finishing: no live copy.
+                                abortLiveStroke()
+                            }
+                            let plain = revealed(stroke)
+                            result += parent.strokeProcessor?([plain], toolUpDate) ?? [plain]
+                        } else {
+                            result.append(revealed(stroke))
+                        }
+                    }
                     newDrawing.strokes.removeLast(added.count)
-                    if !live.replacesLine { newDrawing.strokes.append(contentsOf: added.map(revealed)) }
-                    newDrawing.strokes.append(contentsOf: live.strokes)
+                    newDrawing.strokes.append(contentsOf: result)
                     changed = true
-                    awaitingRender = true
-                    scheduleOverlayClear(after: 0.4)
-                } else if let process = parent.strokeProcessor {
-                    newDrawing.strokes.removeLast(added.count)
-                    newDrawing.strokes.append(contentsOf: process(added.map(revealed), toolUpDate))
-                    changed = true
-                } else if added.contains(where: \.hasHiddenInk) {
-                    newDrawing.strokes.removeLast(added.count)
-                    newDrawing.strokes.append(contentsOf: added.map(revealed))
-                    changed = true
+                    if usedLive {
+                        awaitingRender = true
+                        scheduleOverlayClear(after: 0.4)
+                    }
                 }
+            } else if !isDrawing, capture?.isTracking != true, Date().timeIntervalSince(toolUpDate) > 1.5 {
+                // A tool use that never appended a stroke (cancelled).
+                pendingToolStrokes = 0
             }
 
             // Mirror strokes added since the last commit.
@@ -597,19 +633,25 @@ struct CanvasView: UIViewRepresentable {
         }
 
         private func startLiveStroke(_ canvas: PKCanvasView) {
-            // A stroke that is still waiting for PencilKit to render keeps its
-            // overlay as a separate image until then.
-            if !overlay.isHidden, overlay.image != nil {
-                let copy = UIImageView(image: overlay.image)
+            // The overlay may still show the previous lifted stroke (waiting
+            // for PencilKit to append or render it): move that image into a
+            // view of its own until then.
+            if !overlay.isHidden, let image = overlay.image {
+                let copy = UIImageView(image: image)
                 copy.frame = overlay.frame
                 copy.isUserInteractionEnabled = false
+                copy.accessibilityElementsHidden = true
                 canvas.insertSubview(copy, belowSubview: overlay)
-                retiring.append(copy)
-                scheduleOverlayClear(after: 0.5)
+                if let i = finished.firstIndex(where: { $0.date == overlayOwner }) {
+                    finished[i].view = copy
+                } else {
+                    retiring.append(copy)
+                    scheduleOverlayClear(after: 0.5)
+                }
             }
+            overlayOwner = nil
             overlay.isHidden = true
             overlay.image = nil
-            liveFinal = nil
             sessionToolBegan = isDrawing
             lastHoldReached = false
             guard parent.usesLivePipeline, let pipeline = parent.livePipeline else {
@@ -643,33 +685,56 @@ struct CanvasView: UIViewRepresentable {
             render(out, in: canvas)
         }
 
+        /// The touch lifted: build the final output once, show it in its own
+        /// image and queue it for the stroke PencilKit will append.
         private func finishLiveStroke(_ canvas: PKCanvasView) {
-            guard let capture, let pipeline = sessionPipeline, !capture.samples.isEmpty else { return }
+            guard let capture, let pipeline = sessionPipeline, let first = capture.samples.first else { return }
             let out = pipeline.build(capture.samples, capture.endTime ?? CACurrentMediaTime(),
                                      capture.startDate, true)
-            liveFinal = out
+            // The overlay keeps showing it (`overlayOwner`) until it is
+            // committed and rendered, or the next stroke starts.
             render(out, in: canvas)
-            scheduleOverlayClear(after: 0.8)
+            overlayOwner = capture.startDate
+            let width = (parent.tool as? PKInkingTool)?.width ?? 10
+            finished.append(FinishedLive(start: first.location, date: capture.startDate,
+                                         tolerance: max(12, width), output: out, view: nil,
+                                         time: CACurrentMediaTime()))
+            sessionPipeline = nil
+            sessionToolBegan = false
+            // A stroke PencilKit never appends is dropped after a while.
+            DispatchQueue.main.asyncAfter(deadline: .now() + FinishedLive.lifetime + 0.1) { [weak self] in
+                self?.expireFinished()
+            }
         }
 
-        /// The output to commit for the stroke PencilKit just appended.
-        private func takeLiveOutput() -> LiveStrokeOutput? {
-            guard let capture, let pipeline = sessionPipeline, !capture.isTracking,
-                  !capture.wasCancelled, !capture.samples.isEmpty else { return nil }
-            let out = liveFinal ?? pipeline.build(capture.samples, capture.endTime ?? CACurrentMediaTime(),
-                                                  capture.startDate, true)
-            sessionPipeline = nil
-            liveFinal = nil
-            sessionToolBegan = false
-            return out
+        /// The capture already ended but its update has not run yet (the
+        /// commit came first): queue its output now.
+        private func queueFinishedCapture() {
+            guard let capture, let canvas, !capture.isTracking, !capture.wasCancelled,
+                  sessionPipeline != nil, sessionToolBegan else { return }
+            displayLink?.invalidate()
+            displayLink = nil
+            finishLiveStroke(canvas)
+        }
+
+        private func expireFinished() {
+            guard !isDrawing, capture?.isTracking != true else { return }
+            let now = CACurrentMediaTime()
+            finished.removeAll { entry in
+                guard now - entry.time > FinishedLive.lifetime else { return false }
+                entry.view?.removeFromSuperview()
+                if entry.date == overlayOwner { overlayOwner = nil }
+                return true
+            }
+            clearRetiredOverlays()
         }
 
         private func abortLiveStroke() {
             displayLink?.invalidate()
             displayLink = nil
             sessionPipeline = nil
-            liveFinal = nil
             sessionToolBegan = false
+            overlayOwner = nil
             overlay.isHidden = true
             overlay.image = nil
         }
@@ -706,8 +771,7 @@ struct CanvasView: UIViewRepresentable {
             overlayClearWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                // A lifted stroke PencilKit never appended: give up on it.
-                if self.capture?.isTracking != true { self.sessionPipeline = nil; self.liveFinal = nil }
+                self.expireFinished()
                 self.awaitingRender = false
                 self.clearRetiredOverlays()
             }
@@ -719,7 +783,10 @@ struct CanvasView: UIViewRepresentable {
         private func clearRetiredOverlays() {
             retiring.forEach { $0.removeFromSuperview() }
             retiring.removeAll()
-            if sessionPipeline == nil {
+            // Keep the overlay while it shows a stroke still waiting for
+            // PencilKit (its ink may be hidden until the commit).
+            let waiting = finished.contains { $0.date == overlayOwner }
+            if sessionPipeline == nil, !waiting {
                 overlay.isHidden = true
                 overlay.image = nil
             }
