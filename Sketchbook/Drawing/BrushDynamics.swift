@@ -76,7 +76,13 @@ enum BrushDynamicsEngine {
     /// Rewrite each point's width and opacity from pressure, speed, jitter
     /// and taper. Positions and timing are untouched, so it composes with
     /// Stroke Smoothing (run before) and brush effects (run after).
-    static func apply(_ stroke: PKStroke, _ d: BrushDynamics, taper: Double) -> PKStroke {
+    ///
+    /// `absolutePressure`: the points' `force` already holds the brush
+    /// pressure 0…1 (Pen Feel curve applied, see `LiveStrokeBuilder`), so a
+    /// light stroke stays light. Otherwise pressure is relative to the
+    /// stroke's firmest point (strokes PencilKit recorded itself).
+    static func apply(_ stroke: PKStroke, _ d: BrushDynamics, taper: Double,
+                      absolutePressure: Bool = false) -> PKStroke {
         guard !stroke.ink.keepsNativePoints else { return stroke }
         let t = stroke.transform
         let src = Array(stroke.path)
@@ -87,10 +93,15 @@ enum BrushDynamicsEngine {
         // Pressure 0…1 relative to the stroke's firmest point. Finger input
         // (no pressure spread) counts as full pressure everywhere.
         let forces = src.map { max($0.force, 0) }
-        let fMax = forces.max() ?? 0, fMin = forces.min() ?? 0
-        let hasPressure = fMax > 0.01 && (fMax - fMin) > fMax * 0.05
-        var pressure = forces.map { hasPressure ? Double(min($0 / fMax, 1)) : 1 }
-        pressure = smoothed(pressure, passes: 2)
+        var pressure: [Double]
+        if absolutePressure {
+            pressure = forces.map { Double(min($0, 1)) }
+        } else {
+            let fMax = forces.max() ?? 0, fMin = forces.min() ?? 0
+            let hasPressure = fMax > 0.01 && (fMax - fMin) > fMax * 0.05
+            pressure = forces.map { hasPressure ? Double(min($0 / fMax, 1)) : 1 }
+            pressure = smoothed(pressure, passes: 2)
+        }
 
         // Speed (canvas pt/s) from neighbouring points.
         var speed = (0..<n).map { i -> Double in
@@ -111,7 +122,10 @@ enum BrushDynamicsEngine {
         let widths = src.map { max($0.size.width, $0.size.height) }.sorted()
         let base = widths[min(Int(Double(widths.count) * 0.9), widths.count - 1)]
 
-        let span = max(CGFloat(taper) * min(total * 0.35, 220), 1)
+        // Taper length follows the brush width, not the stroke's length, so
+        // the start of a stroke keeps its shape while the stroke grows (the
+        // live preview re-runs this every frame).
+        let span = max(min(CGFloat(taper) * min(max(base * 9, 24), 220), total * 0.45), 1)
         let pts: [PKStrokePoint] = (0..<n).map { i in
             let p = src[i], pr = CGFloat(pressure[i]), sp = CGFloat(speed[i])
             var size: CGFloat = 1
@@ -152,7 +166,7 @@ enum BrushDynamicsEngine {
     /// Smooth value noise in −1…1 along the stroke's length.
     private static func noise(_ cum: [CGFloat], wavelength: CGFloat) -> [CGFloat] {
         let knots = Int((cum.last ?? 0) / wavelength) + 2
-        let values = (0..<knots).map { _ in CGFloat.random(in: -1...1) }
+        let values = (0..<knots).map { _ in StrokeRandom.cgFloat(in: -1...1) }
         return cum.map { d in
             let x = d / wavelength, i = Int(x), f = x - CGFloat(i)
             let e = f * f * (3 - 2 * f)

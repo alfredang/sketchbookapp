@@ -53,7 +53,7 @@
         <string>instagram</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Place your finished sketch into the real world as an AR effect using the camera.</string>
+    <string>Scan the QR code on a Mac or PC to show your drawing on that screen, and place your finished sketch into the real world as an AR effect.</string>
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>

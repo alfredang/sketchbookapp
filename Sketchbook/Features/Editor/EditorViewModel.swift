@@ -228,7 +228,33 @@ final class EditorViewModel: ObservableObject {
             self.width = grade.width
             self.color = grade.color
         }
+        #if DEBUG
+        startBrushSweepIfRequested()
+        #endif
     }
+
+    #if DEBUG
+    /// DEBUG brush sweep (`BRUSH_SWEEP=1` with `STROKE_DIAG_DIR`): every ink
+    /// brush in turn, moving on after each stroke settles, so a UI test can
+    /// measure what every brush does on lift (`canvas.txt`, brush=<id>).
+    private var sweepObserver: NSObjectProtocol?
+    private func startBrushSweepIfRequested() {
+        guard ProcessInfo.processInfo.environment["BRUSH_SWEEP"] != nil else { return }
+        let list = BrushType.allCases.filter { !$0.isStamp }
+        var index = 0
+        selectBrush(list[0])
+        CanvasProbe.label = list[0].rawValue
+        sweepObserver = NotificationCenter.default.addObserver(
+            forName: CanvasProbe.settledNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                index = min(index + 1, list.count - 1)
+                if index % 18 == 0 { self?.addPageAfter() }
+                self?.selectBrush(list[index])
+                CanvasProbe.label = list[index].rawValue
+            }
+        }
+    }
+    #endif
 
     /// Inject the environment store after init (StateObject can't read environment in init).
     func attach(store: DocumentStore) {
@@ -347,6 +373,59 @@ final class EditorViewModel: ObservableObject {
                 }
             }
             return out
+        }
+    }
+
+    /// Live stroke rendering (1.10): the stroke pipeline run on the raw
+    /// touch samples every frame, so the line you see while drawing is the
+    /// line you get on lift. nil for stamps, non-draw tools, and pencil /
+    /// crayon / watercolor ink with nothing to add (PencilKit draws those).
+    var livePipeline: LiveStrokePipeline? {
+        guard toolMode == .draw, !brush.isStamp, let tool = currentTool as? PKInkingTool else { return nil }
+        let effects = brush.effects
+        let settings = brushSettings
+        let dynamics = settings.dynamics(for: brush)
+        let snapOn = shapeSnapEnabled
+        let ink = PKInk(tool.inkType, color: tool.color)
+        let native = ink.keepsNativePoints
+        let replacing = effects.contains(where: \.replacesLine)
+        if native && effects.isEmpty && !snapOn { return nil }
+        let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
+
+        return LiveStrokePipeline(hidesInk: !native || replacing) { [weak self] samples, now, date, final in
+            let raw = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
+                                               feel: PenFeelStore.current)
+            let seed = StrokeRandom.seed(for: samples.first?.location ?? .zero)
+            return StrokeRandom.seeded(seed) {
+                if snapOn, samples.count > 2,
+                   LiveStrokeBuilder.holdDuration(samples, now: now) >= StrokeProcessing.snapHoldDuration,
+                   let (shape, kind) = StrokeProcessing.snap(raw) {
+                    if final {
+                        Task { @MainActor in
+                            Haptics.select()
+                            self?.showToast("Shape Snap: \(kind.title)")
+                        }
+                    }
+                    let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
+                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
+                }
+                if native {
+                    // PencilKit draws the textured line itself; the overlay
+                    // adds the effect's extras (or replaces the line).
+                    let out = StrokeEffects.apply(effects, to: [raw])
+                    if replacing { return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil) }
+                    let extras = out.filter { $0.ink.color != raw.ink.color || $0.path.count != raw.path.count }
+                    return LiveStrokeOutput(strokes: extras, replacesLine: false, snapped: nil)
+                }
+                let smoothed = StrokeProcessing.smooth(raw, amount: settings.smoothing)
+                let processed = BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper,
+                                                          absolutePressure: true)
+                #if DEBUG
+                if final { StrokeDiagnostics.dump([("raw", raw), ("smoothed", smoothed), ("processed", processed)]) }
+                #endif
+                let out = effects.isEmpty ? [processed] : StrokeEffects.apply(effects, to: [processed])
+                return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
+            }
         }
     }
 
@@ -924,14 +1003,15 @@ final class EditorViewModel: ObservableObject {
                                       color: inkColor.multiplyingAlpha(CGFloat(brushSettings.opacity)))
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
-        particles.append(contentsOf: new)
+        particles.append(contentsOf: StampEngine.prepared(new, pixelScale: displayScale * UIScreen.main.scale))
     }
 
     /// Bake the sprinkled particles into the active layer as one undo step.
     func endSprinkle() {
         defer { particles = []; lastSprinklePoint = nil }
         guard !activeLayerLocked, !particles.isEmpty else { return }
-        var strokes = StampEngine.strokes(for: particles)
+        // Exactly the strokes the preview showed.
+        var strokes = particles.flatMap(\.strokes)
         if symmetry != .off {
             strokes += SymmetryEngine.mirror(strokes: strokes, mode: symmetry,
                                              canvasSize: document.canvasSize)

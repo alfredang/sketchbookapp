@@ -48,6 +48,12 @@ struct StampParticle: Identifiable {
     var size: CGFloat
     var rotation: CGFloat
     var color: UIColor
+    /// The PencilKit strokes this particle is baked into, built once when it
+    /// is sprinkled, and the live preview rendered from exactly those strokes
+    /// (canvas-space rect), so lifting the pen changes nothing.
+    var strokes: [PKStroke] = []
+    var preview: UIImage?
+    var previewRect: CGRect = .zero
 }
 
 /// The particle brush engine (generalised from the 1.4 Stardust brush).
@@ -104,20 +110,20 @@ enum StampEngine {
     private static func burst(_ style: StampStyle, at p: CGPoint, direction: CGFloat,
                               brushSize: CGFloat, color: UIColor) -> [StampParticle] {
         var particles: [StampParticle] = []
-        let count = style.regular ? 1 : Int.random(in: style.perBurst)
+        let count = style.regular ? 1 : StrokeRandom.int(in: style.perBurst)
         for _ in 0..<count {
             let shape = pick(style)
             var c = p
             if !style.regular {
-                let a = CGFloat.random(in: 0..<(2 * .pi))
-                let r = brushSize * style.scatter * CGFloat.random(in: 0.15...1.0)
+                let a = StrokeRandom.cgFloat(in: 0..<(2 * .pi))
+                let r = brushSize * style.scatter * StrokeRandom.cgFloat(in: 0.15...1.0)
                 c = CGPoint(x: p.x + r * cos(a), y: p.y + r * sin(a))
             }
-            var size = brushSize * CGFloat.random(in: style.size)
+            var size = brushSize * StrokeRandom.cgFloat(in: style.size)
             if shape == .dot && style.shapes.count > 1 { size *= 0.18 }
             let base = (style.followDirection ? direction : 0) + (style.angle ?? 0)
             let jitter = style.rotationJitter > 0
-                ? CGFloat.random(in: -style.rotationJitter...style.rotationJitter) : 0
+                ? StrokeRandom.cgFloat(in: -style.rotationJitter...style.rotationJitter) : 0
             particles.append(StampParticle(shape: shape, center: c, size: max(size, 2.5),
                                            rotation: base + jitter,
                                            color: vary(color, style: style)))
@@ -129,7 +135,7 @@ enum StampEngine {
         guard style.shapes.count > 1 else { return style.shapes.first ?? .dot }
         let w = style.weights.count == style.shapes.count
             ? style.weights : Array(repeating: 1, count: style.shapes.count)
-        var roll = Double.random(in: 0..<w.reduce(0, +))
+        var roll = StrokeRandom.double(in: 0..<w.reduce(0, +))
         for (i, weight) in w.enumerated() {
             if roll < weight { return style.shapes[i] }
             roll -= weight
@@ -142,19 +148,19 @@ enum StampEngine {
         let (h0, s0, b0, a) = color.hsba
         var h = h0, s = s0, b = b0
         if style.hueJitter > 0 {
-            h = (h + CGFloat.random(in: -style.hueJitter...style.hueJitter) + 1)
+            h = (h + StrokeRandom.cgFloat(in: -style.hueJitter...style.hueJitter) + 1)
                 .truncatingRemainder(dividingBy: 1)
             // Rainbow brushes must stay colourful even when the ink is black/grey.
             if style.hueJitter >= 0.5 { s = max(s, 0.75); b = max(b, 0.9) }
         }
         if style.brightnessJitter > 0 {
-            b = min(1, max(0, b + CGFloat.random(in: -style.brightnessJitter...style.brightnessJitter)))
+            b = min(1, max(0, b + StrokeRandom.cgFloat(in: -style.brightnessJitter...style.brightnessJitter)))
         }
         var out = UIColor(hue: h, saturation: s, brightness: b, alpha: 1)
         if style.whiteMix > 0 {
-            out = out.mixed(with: .white, amount: CGFloat.random(in: 0...style.whiteMix))
+            out = out.mixed(with: .white, amount: StrokeRandom.cgFloat(in: 0...style.whiteMix))
         }
-        return out.withAlphaComponent(a * CGFloat.random(in: style.alpha))
+        return out.withAlphaComponent(a * StrokeRandom.cgFloat(in: style.alpha))
     }
 
     // MARK: - Geometry
@@ -283,49 +289,92 @@ enum StampEngine {
                 if outline(p) != nil {
                     strokes += filled(p)
                 } else {
-                    let blunt = p.shape == .dash || p.shape == .cross
-                    for (c, len, a, w) in rays(p) {
-                        strokes.append(taperedRay(center: c, length: len, angle: a,
-                                                  maxWidth: w, color: p.color, blunt: blunt))
-                    }
+                    strokes += rayed(p)
                 }
             }
         }
         return strokes
     }
 
-    /// Solid shape fill as concentric contours shrinking to the centroid.
-    /// Zig-zag scan rows (ShapeFactory.fillStrokes) render striped and pale
-    /// at particle sizes, because the repeated row endpoints give PencilKit's
-    /// pen near-zero distances and it thins the ink.
+    /// Solid shape fill as ONE stroke spiralling from the outline in to the
+    /// centroid. One stroke matters: PencilKit composites each stroke on its
+    /// own, so a translucent particle built from several overlapping strokes
+    /// (the old concentric rings) went blotchy and soft where they overlapped,
+    /// and looked "smudged" next to the flat live preview. Within one stroke
+    /// overlaps do not build up (measured: 0.49 alpha vs 0.74 for two strokes).
     private static func filled(_ p: StampParticle) -> [PKStroke] {
         guard let poly = outline(p), poly.count >= 3 else { return [] }
         let cx = poly.map(\.x).reduce(0, +) / CGFloat(poly.count)
         let cy = poly.map(\.y).reduce(0, +) / CGFloat(poly.count)
         let w = max(p.size * 0.16, 1.4)
-        var out: [PKStroke] = []
-        var k: CGFloat = 1
+        // Outer ring inset by half the pen width, so the ink edge sits on the outline.
+        let radius = max(p.size * 0.5, 1)
+        var k = max(1 - (w * 0.5) / radius, 0.5)
+        var path: [CGPoint] = []
         while k > 0.05 {
             let ring = poly.map { CGPoint(x: cx + ($0.x - cx) * k, y: cy + ($0.y - cy) * k) }
-            out.append(solid(points: ring + [ring[0]], color: p.color, width: w))
-            k -= max(w * 0.7 / max(p.size * 0.5, 1), 0.12)
+            path += ring + [ring[0]]
+            k -= max(w * 0.7 / radius, 0.12)
         }
-        out.append(solid(points: [CGPoint(x: cx, y: cy)], color: p.color, width: w * 1.3))
-        return out
+        path.append(CGPoint(x: cx, y: cy))
+        return [solid(points: path, color: p.color, width: w, sharp: true)]
+    }
+
+    /// Ray-built shapes (sparkle, star6, flake, dash, cross): rays that cross
+    /// at one centre become ONE stroke. Each ray is drawn tip to tip and the
+    /// path returns along it to the centre before the next ray, so nothing
+    /// shows between rays and no alpha builds up where they cross (see
+    /// `filled`). Rays with their own centre (flake branches) get their own
+    /// stroke. Tapers are linear, like the preview's diamonds.
+    private static func rayed(_ p: StampParticle) -> [PKStroke] {
+        let blunt = p.shape == .dash || p.shape == .cross
+        let samples = 9
+        var groups: [(center: CGPoint, locs: [CGPoint], ws: [CGFloat], maxW: CGFloat)] = []
+        for (c, len, a, w) in rays(p) {
+            let dir = CGVector(dx: cos(a), dy: sin(a))
+            var ray: [(CGPoint, CGFloat)] = []
+            for i in 0..<samples {
+                let t = CGFloat(i) / CGFloat(samples - 1) * 2 - 1   // -1 ... 1
+                let width = blunt ? w * (abs(t) > 0.8 ? 0.7 : 1) : max(w * (1 - abs(t)), 0.6)
+                ray.append((CGPoint(x: c.x + dir.dx * len / 2 * t, y: c.y + dir.dy * len / 2 * t), width))
+            }
+            if let g = groups.indices.last, groups[g].center == c {
+                // Back along the previous ray to the centre, then out to this ray's start.
+                let prev = Array(zip(groups[g].locs, groups[g].ws).suffix(samples))
+                let back = prev.reversed().prefix(samples / 2 + 1)
+                let toStart = ray.prefix(samples / 2 + 1).reversed()
+                groups[g].locs += back.map(\.0) + toStart.map(\.0) + ray.map(\.0)
+                groups[g].ws += back.map(\.1) + toStart.map(\.1) + ray.map(\.1)
+                groups[g].maxW = max(groups[g].maxW, w)
+            } else {
+                groups.append((c, ray.map(\.0), ray.map(\.1), w))
+            }
+        }
+        return groups.map { solid(points: $0.locs, color: p.color, width: $0.maxW, widths: $0.ws, sharp: true) }
     }
 
     /// Pen stroke with slow, distance-based timing so PencilKit does not thin
     /// the ink as if it were a fast flick (dt = 1/240 made particles near
     /// invisible). A single point or a zero-length pair becomes a short segment,
     /// because a zero-length stroke renders as almost nothing.
+    ///
+    /// `sharp`: keep the corners. PencilKit draws a stroke as a smoothed
+    /// (B-spline) curve through its points, which turned a 10-point star, a
+    /// square or a triangle into a rounded blob and shortened sparkle rays
+    /// (the "particles smudge on lift" report). Sharp strokes get a point
+    /// every ~1 pt along each edge and every given point repeated three
+    /// times, so the curve passes through the corners.
     static func solid(points: [CGPoint], color: UIColor, width: CGFloat,
-                      widths: [CGFloat]? = nil) -> PKStroke {
+                      widths: [CGFloat]? = nil, sharp: Bool = false) -> PKStroke {
         var pts = points
         var ws = widths
         if pts.count == 1 || (pts.count == 2 && pts[0] == pts[1]) {
             let c = pts[0], d = max(width * 0.12, 0.25)
             pts = [CGPoint(x: c.x - d, y: c.y), c, CGPoint(x: c.x + d, y: c.y)]
             ws = nil
+        } else if sharp {
+            (pts, ws) = sharpened(pts, widths: ws ?? Array(repeating: width, count: pts.count),
+                                  step: max(min(width * 0.5, 1.5), 0.5))
         }
         var t = 0.0
         let cps: [PKStrokePoint] = pts.enumerated().map { i, pt in
@@ -341,10 +390,32 @@ enum StampEngine {
         return PKStroke(ink: ink, path: PKStrokePath(controlPoints: cps, creationDate: Date()))
     }
 
+    /// Densify a polyline (a point every `step`) and triple each original
+    /// vertex so PencilKit's smoothing keeps the shape's corners.
+    private static func sharpened(_ pts: [CGPoint], widths: [CGFloat],
+                                  step: CGFloat) -> ([CGPoint], [CGFloat]) {
+        var outP: [CGPoint] = [], outW: [CGFloat] = []
+        for i in pts.indices {
+            let w = widths[min(i, widths.count - 1)]
+            outP += [pts[i], pts[i], pts[i]]; outW += [w, w, w]
+            guard i + 1 < pts.count else { break }
+            let a = pts[i], b = pts[i + 1]
+            let wb = widths[min(i + 1, widths.count - 1)]
+            let n = Int((hypot(b.x - a.x, b.y - a.y) / step).rounded(.down))
+            guard n > 1 else { continue }
+            for k in 1..<n {
+                let t = CGFloat(k) / CGFloat(n)
+                outP.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+                outW.append(w + (wb - w) * t)
+            }
+        }
+        return (outP, outW)
+    }
+
     /// Grass blade: wide at the base (particle centre), curving to a hairline tip.
     private static func blade(_ p: StampParticle) -> PKStroke {
         let a = p.rotation - .pi / 2      // rotation 0 = pointing up
-        let bend = CGFloat.random(in: -0.35...0.35)
+        let bend = StrokeRandom.cgFloat(in: -0.35...0.35)
         let samples = 10
         var locs: [CGPoint] = [], ws: [CGFloat] = []
         for i in 0..<samples {
@@ -371,6 +442,22 @@ enum StampEngine {
                             : max(maxWidth * pow(1 - abs(t), 1.6), 1.2))
         }
         return solid(points: locs, color: color, width: maxWidth, widths: ws)
+    }
+
+    /// Build each particle's strokes and its preview image (rendered the way
+    /// the canvas will draw it) at `pixelScale` pixels per canvas point.
+    static func prepared(_ particles: [StampParticle], pixelScale: CGFloat) -> [StampParticle] {
+        particles.map { p in
+            var p = p
+            p.strokes = strokes(for: [p])
+            let drawing = PKDrawing(strokes: p.strokes)
+            let rect = drawing.bounds.insetBy(dx: -1, dy: -1).integral
+            if !p.strokes.isEmpty, rect.width > 0, rect.height > 0 {
+                p.previewRect = rect
+                p.preview = LayerCompositor.renderDrawing(drawing, rect: rect, scale: pixelScale)
+            }
+            return p
+        }
     }
 
     // MARK: - Live preview (display coordinates)

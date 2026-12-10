@@ -8,6 +8,7 @@ struct SketchbookApp: App {
     init() {
         #if DEBUG
         BrushContactSheet.writeIfRequested()
+        StampContactSheet.writeIfRequested()
         StrokeLabSheet.writeIfRequested()
         AdjustmentContactSheet.writeIfRequested()
         #endif

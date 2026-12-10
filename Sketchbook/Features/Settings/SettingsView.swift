@@ -67,6 +67,11 @@ struct SettingsView: View {
                         Text("Always On").foregroundStyle(Theme.mutedInk)
                     }
                     Toggle("Haptic Feedback", isOn: $haptics)
+                    NavigationLink {
+                        PenFeelSettingsView()
+                    } label: {
+                        Label("Pressure and Smoothing", systemImage: "scribble.variable")
+                    }
                 }
 
                 Section("Tool Defaults") {

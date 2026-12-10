@@ -96,6 +96,34 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   StreamLine smoothing, then `BrushDynamicsEngine` (pressure/speed/jitter/taper), then
   brush effects, all in one commit = one undo step. Keep it pure
   (no model writes inside it; UI feedback via `Task { @MainActor … }`).
+- **Live strokes** (1.10): `StrokeCaptureRecognizer` (observe-only) collects raw samples;
+  `vm.livePipeline` builds the stroke from them (`LiveStrokeBuilder`: Pen Feel curve,
+  stabilization, then StreamLine, `BrushDynamicsEngine(absolutePressure: true)`, effects) every
+  frame into an overlay `UIImageView` inside the canvas, with PencilKit's ink hidden
+  (`PKInkingTool.hidingInk`, alpha 0.004). The commit replaces PencilKit's stroke with the
+  last frame's output, and the overlay is removed in `canvasViewDidFinishRendering`. Rules:
+  all stroke randomness goes through `StrokeRandom` (seeded per stroke, or the preview
+  flickers and the lift changes the stroke); built points need `secondaryScale = 1/width`
+  and PencilKit's finger azimuth (else marker ink draws thin); taper length follows brush
+  width, never stroke length. Pencil / crayon / watercolor keep PencilKit's live ink and the
+  overlay only adds effect extras. The ruler disables the live path (PencilKit snaps ruler
+  strokes itself). Verify with `LiveStrokeUITests` + `TEST_RUNNER_STROKE_DIAG_DIR`
+  (`canvas.txt` must show `changed=0`).
+- **Particle (stamp) brushes** (1.10): the drag preview draws each particle's BAKED
+  strokes (`StampEngine.prepared` → `StampParticle.preview`), never a separate SwiftUI
+  shape, and `endSprinkle` commits those same strokes. Build each particle as ONE stroke
+  (overlapping strokes of a translucent particle build up alpha: 0.74 vs 0.49) with
+  `solid(…, sharp: true)` (densified + tripled vertices; PencilKit's B-spline smoothing
+  otherwise rounds stars/squares into blobs). Check shapes with the DEBUG sheet
+  `SIMCTL_CHILD_STAMP_SHEET_PATH=<png>` (row 1 old flat preview, row 2 baked).
+- **Cast to Screen** (1.10): `Features/Cast/CastSession` streams to Firebase RTDB
+  `cast/<CODE>` (project edtools-whiteboard-asia, REST only, no SDK). The protocol is
+  documented at the top of `web/cast.js` in `~/projects/tertiary/mobile/desktop/sketchbook-cast`
+  (the viewer); change both sides together, and the RTDB rules (whiteboard repo
+  `database.rules.json`, `cast` block) reject unknown fields. Use non-numeric chunk keys
+  (`k00000`): numeric keys turn into arrays. Writes go through `CastLane` (serial, merged
+  multi-path PATCH; never send an ancestor and a descendant path in one update). Page
+  snapshots never render mid-stroke. Verify with `CastUITests` (needs the network).
 - **Selection sessions** (1.8): the selected strokes are hidden from the live canvas via
   `vm.canvasDrawing` and previewed in `SelectionOverlay`; nothing touches the model until
   `commitSelection()` (one snapshot). Commit before page/layer switches, tool changes and Back.

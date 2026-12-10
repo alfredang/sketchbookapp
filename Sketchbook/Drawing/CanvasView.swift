@@ -58,6 +58,8 @@ struct CanvasView: UIViewRepresentable {
     /// Apple Pencil double-tap (2nd gen) / squeeze (Pencil Pro) — used to
     /// toggle between the current tool and the eraser.
     var onPencilAction: (() -> Void)?
+    /// Apple Pencil double-tap; falls back to `onPencilAction` when nil.
+    var onPencilDoubleTap: (() -> Void)?
     /// Reports the live zoom scale + content offset so sibling layers render
     /// in register with the canvas content.
     var onViewportChange: ((CGFloat, CGPoint) -> Void)?
@@ -66,6 +68,10 @@ struct CanvasView: UIViewRepresentable {
     /// (Shape Snap measures the end-of-stroke hold from it). Never applied to
     /// undo/lasso changes.
     var strokeProcessor: (([PKStroke], Date) -> [PKStroke])?
+    /// Live stroke rendering: the same pipeline run on the raw touch samples
+    /// every frame, so the stroke never changes on lift (see LiveStroke.swift).
+    /// nil = PencilKit's own live ink and `strokeProcessor` on lift.
+    var livePipeline: LiveStrokePipeline?
     /// Finger touch-and-hold eyedropper (only when fingers don't draw).
     var eyedropperEnabled: Bool = false
     /// Eyedropper callback: gesture state + location in DRAWING coordinates.
@@ -98,6 +104,28 @@ struct CanvasView: UIViewRepresentable {
             canvas.addGestureRecognizer(tap)
         }
 
+        // One-finger double-tap → undo, only while fingers don't draw
+        // (Pencil-only mode, the iPad default); a drawing finger makes dots.
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator,
+                                               action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.numberOfTouchesRequired = 1
+        doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        doubleTap.delegate = context.coordinator
+        doubleTap.isEnabled = pencilOnly
+        doubleTap.delaysTouchesEnded = false
+        doubleTap.cancelsTouchesInView = false
+        canvas.addGestureRecognizer(doubleTap)
+        context.coordinator.doubleTapRecognizer = doubleTap
+
+        // Raw touch samples for live stroke rendering (observes only).
+        let capture = StrokeCaptureRecognizer(target: nil, action: nil)
+        capture.delegate = context.coordinator
+        capture.onUpdate = { [weak coordinator = context.coordinator] in coordinator?.captureUpdated() }
+        canvas.addGestureRecognizer(capture)
+        context.coordinator.capture = capture
+        context.coordinator.canvas = canvas
+
         // Finger touch-and-hold → eyedropper (enabled only while fingers
         // don't draw, so it never fights a finger stroke).
         let hold = UILongPressGestureRecognizer(target: context.coordinator,
@@ -128,6 +156,10 @@ struct CanvasView: UIViewRepresentable {
         return canvas
     }
 
+    static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
+        coordinator.tearDown()
+    }
+
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         context.coordinator.parent = self
         // Only push the binding INTO the canvas when the change came from outside
@@ -147,6 +179,11 @@ struct CanvasView: UIViewRepresentable {
         }
         applyConfig(canvas)
         coord.eyedropperRecognizer?.isEnabled = eyedropperEnabled
+        coord.doubleTapRecognizer?.isEnabled = pencilOnly
+        coord.capture?.allowedTouchTypes = pencilOnly
+            ? [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+            : [NSNumber(value: UITouch.TouchType.pencil.rawValue),
+               NSNumber(value: UITouch.TouchType.direct.rawValue)]
         // Fit the fixed-size drawing canvas into the on-screen frame using
         // PencilKit's own zoom (NOT a SwiftUI .scaleEffect, which breaks Pencil
         // touch handling). Drawing stays in canvasSize coordinates.
@@ -163,8 +200,20 @@ struct CanvasView: UIViewRepresentable {
         coord.refitIfNeeded(canvas)
     }
 
+    /// Live rendering applies to inking tools without the ruler (PencilKit
+    /// snaps ruler strokes itself, which raw samples can't reproduce).
+    var usesLivePipeline: Bool {
+        livePipeline != nil && !isRulerActive && tool is PKInkingTool
+    }
+
     private func applyConfig(_ canvas: PKCanvasView) {
-        canvas.tool = tool
+        // While the overlay draws strokes, PencilKit's own ink is made
+        // transparent (the stroke it records is replaced on commit).
+        if usesLivePipeline, livePipeline?.hidesInk == true, let ink = tool as? PKInkingTool {
+            canvas.tool = ink.hidingInk
+        } else {
+            canvas.tool = tool
+        }
         canvas.isRulerActive = isRulerActive
         canvas.drawingPolicy = pencilOnly ? .pencilOnly : .anyInput
         canvas.isUserInteractionEnabled = !isLocked
@@ -209,6 +258,36 @@ struct CanvasView: UIViewRepresentable {
         var toolUpDate = Date()
         weak var eyedropperRecognizer: UILongPressGestureRecognizer?
 
+        // MARK: Live stroke state
+        weak var capture: StrokeCaptureRecognizer?
+        weak var doubleTapRecognizer: UITapGestureRecognizer?
+        weak var canvas: PKCanvasView?
+        /// Shows the stroke in progress (and, after lift, the committed
+        /// result until PencilKit has rendered it).
+        private let overlay = UIImageView()
+        /// Overlays of strokes just committed, kept until PencilKit renders them.
+        private var retiring: [UIImageView] = []
+        private var displayLink: CADisplayLink?
+        /// Pipeline fixed for the stroke in progress.
+        private var sessionPipeline: LiveStrokePipeline?
+        /// PencilKit began drawing during the current touch.
+        private var sessionToolBegan = false
+        private var liveDirty = false
+        private var lastHoldReached = false
+        /// The output on lift: exactly what the last frame showed.
+        private var liveFinal: LiveStrokeOutput?
+        private var awaitingRender = false
+        private var overlayClearWork: DispatchWorkItem?
+        /// `startDate` of the capture the current session belongs to.
+        private var sessionStart: Date?
+
+        /// The canvas is going away: stop the frame timer (it retains us).
+        func tearDown() {
+            displayLink?.invalidate()
+            displayLink = nil
+            overlayClearWork?.cancel()
+        }
+
         init(_ parent: CanvasView) {
             self.parent = parent
             self.lastStrokeCount = parent.drawing.strokes.count
@@ -219,12 +298,18 @@ struct CanvasView: UIViewRepresentable {
         // MARK: Quick gestures
 
         @objc func handleTwoFingerTap(_ gr: UITapGestureRecognizer) {
-            guard gr.state == .ended, !isDrawing else { return }
+            guard gr.state == .ended, !isDrawing, PenFeelStore.current.touchUndoGestures else { return }
+            parent.onTwoFingerTap?()
+        }
+
+        @objc func handleDoubleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended, !isDrawing, parent.pencilOnly,
+                  PenFeelStore.current.touchUndoGestures else { return }
             parent.onTwoFingerTap?()
         }
 
         @objc func handleThreeFingerTap(_ gr: UITapGestureRecognizer) {
-            guard gr.state == .ended, !isDrawing else { return }
+            guard gr.state == .ended, !isDrawing, PenFeelStore.current.touchUndoGestures else { return }
             parent.onThreeFingerTap?()
         }
 
@@ -248,13 +333,13 @@ struct CanvasView: UIViewRepresentable {
         // MARK: Apple Pencil double-tap / squeeze → toggle eraser
 
         func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
-            parent.onPencilAction?()
+            (parent.onPencilDoubleTap ?? parent.onPencilAction)?()
         }
 
         @available(iOS 17.5, *)
         func pencilInteraction(_ interaction: UIPencilInteraction,
                                didReceiveTap tap: UIPencilInteraction.Tap) {
-            parent.onPencilAction?()
+            (parent.onPencilDoubleTap ?? parent.onPencilAction)?()
         }
 
         @available(iOS 17.5, *)
@@ -352,6 +437,10 @@ struct CanvasView: UIViewRepresentable {
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = true
             pendingToolStroke = false
+            if capture?.isTracking == true, sessionPipeline != nil {
+                sessionToolBegan = true
+                liveDirty = true
+            }
             // Palm rejection for the scroll view: while the tool is down a
             // resting palm must not pan/zoom the page.
             scrollReEnableWork?.cancel()
@@ -362,6 +451,9 @@ struct CanvasView: UIViewRepresentable {
             isDrawing = false
             pendingToolStroke = true
             toolUpDate = Date()
+            // PencilKit ended the stroke while the touch goes on (it became a
+            // scroll or pinch): drop the live preview.
+            if capture?.isTracking == true { abortLiveStroke() }
             commit(canvasView)
             // Wait a short grace period before re-enabling scroll: between
             // strokes the pencil lifts for a fraction of a second while the palm
@@ -395,10 +487,22 @@ struct CanvasView: UIViewRepresentable {
             // processed versions (only for a real tool-up, never undo/lasso).
             if pendingToolStroke, newDrawing.strokes.count > lastStrokeCount {
                 pendingToolStroke = false
-                if let process = parent.strokeProcessor {
-                    let added = Array(newDrawing.strokes[lastStrokeCount...])
+                let added = Array(newDrawing.strokes[lastStrokeCount...])
+                if let live = takeLiveOutput() {
+                    // Commit exactly what the overlay showed.
                     newDrawing.strokes.removeLast(added.count)
-                    newDrawing.strokes.append(contentsOf: process(added, toolUpDate))
+                    if !live.replacesLine { newDrawing.strokes.append(contentsOf: added.map(revealed)) }
+                    newDrawing.strokes.append(contentsOf: live.strokes)
+                    changed = true
+                    awaitingRender = true
+                    scheduleOverlayClear(after: 0.4)
+                } else if let process = parent.strokeProcessor {
+                    newDrawing.strokes.removeLast(added.count)
+                    newDrawing.strokes.append(contentsOf: process(added.map(revealed), toolUpDate))
+                    changed = true
+                } else if added.contains(where: \.hasHiddenInk) {
+                    newDrawing.strokes.removeLast(added.count)
+                    newDrawing.strokes.append(contentsOf: added.map(revealed))
                     changed = true
                 }
             }
@@ -440,6 +544,185 @@ struct CanvasView: UIViewRepresentable {
             // (touch-up / undo), so setting state synchronously is safe.
             lastPushedUp = newDrawing
             parent.drawing = newDrawing
+        }
+
+        // MARK: Live strokes
+
+        /// A stroke drawn with hidden ink whose live commit was missed gets
+        /// its real colour back.
+        private func revealed(_ stroke: PKStroke) -> PKStroke {
+            guard stroke.hasHiddenInk, let tool = parent.tool as? PKInkingTool else { return stroke }
+            var s = stroke
+            s.ink = PKInk(stroke.ink.inkType, color: tool.color)
+            return s
+        }
+
+        func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+            guard awaitingRender else { return }
+            awaitingRender = false
+            // One more frame so the freshly rendered tiles are on screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                self?.clearRetiredOverlays()
+            }
+        }
+
+        /// The capture recognizer saw a new sample, or the touch ended.
+        func captureUpdated() {
+            guard let capture, let canvas else { return }
+            if canvas.drawingGestureRecognizer.isEnabled {
+                let tool = parent.tool
+                MainActor.assumeIsolated {
+                    CastSession.shared.captureChanged(samples: capture.samples, tracking: capture.isTracking,
+                                                      cancelled: capture.wasCancelled, tool: tool)
+                }
+            }
+            if capture.isTracking && capture.startDate != sessionStart {
+                sessionStart = capture.startDate
+                startLiveStroke(canvas)
+            }
+            guard sessionPipeline != nil else { return }
+            liveDirty = true
+            if !capture.isTracking {
+                displayLink?.invalidate()
+                displayLink = nil
+                if capture.wasCancelled || !sessionToolBegan && !isDrawing {
+                    // PencilKit drew nothing live for this touch (cancelled,
+                    // or a tap it turns into a dot after the touch ends): any
+                    // stroke it still appends takes the lift-time path.
+                    abortLiveStroke()
+                    return
+                }
+                finishLiveStroke(canvas)
+            }
+        }
+
+        private func startLiveStroke(_ canvas: PKCanvasView) {
+            // A stroke that is still waiting for PencilKit to render keeps its
+            // overlay as a separate image until then.
+            if !overlay.isHidden, overlay.image != nil {
+                let copy = UIImageView(image: overlay.image)
+                copy.frame = overlay.frame
+                copy.isUserInteractionEnabled = false
+                canvas.insertSubview(copy, belowSubview: overlay)
+                retiring.append(copy)
+                scheduleOverlayClear(after: 0.5)
+            }
+            overlay.isHidden = true
+            overlay.image = nil
+            liveFinal = nil
+            sessionToolBegan = isDrawing
+            lastHoldReached = false
+            guard parent.usesLivePipeline, let pipeline = parent.livePipeline else {
+                sessionPipeline = nil
+                return
+            }
+            sessionPipeline = pipeline
+            if overlay.superview !== canvas {
+                overlay.isUserInteractionEnabled = false
+                overlay.accessibilityElementsHidden = true
+                canvas.addSubview(overlay)
+            }
+            displayLink?.invalidate()
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        @objc private func tick() {
+            guard let capture, let canvas, let pipeline = sessionPipeline,
+                  capture.isTracking, sessionToolBegan else { return }
+            let now = CACurrentMediaTime()
+            // Re-run when the tool rests past the Shape Snap hold, too.
+            let held = LiveStrokeBuilder.holdDuration(capture.samples, now: now)
+                >= StrokeProcessing.snapHoldDuration
+            if held != lastHoldReached { lastHoldReached = held; liveDirty = true }
+            guard liveDirty else { return }
+            liveDirty = false
+            let out = pipeline.build(capture.samples + capture.predicted, now, capture.startDate, false)
+            render(out, in: canvas)
+        }
+
+        private func finishLiveStroke(_ canvas: PKCanvasView) {
+            guard let capture, let pipeline = sessionPipeline, !capture.samples.isEmpty else { return }
+            let out = pipeline.build(capture.samples, capture.endTime ?? CACurrentMediaTime(),
+                                     capture.startDate, true)
+            liveFinal = out
+            render(out, in: canvas)
+            scheduleOverlayClear(after: 0.8)
+        }
+
+        /// The output to commit for the stroke PencilKit just appended.
+        private func takeLiveOutput() -> LiveStrokeOutput? {
+            guard let capture, let pipeline = sessionPipeline, !capture.isTracking,
+                  !capture.wasCancelled, !capture.samples.isEmpty else { return nil }
+            let out = liveFinal ?? pipeline.build(capture.samples, capture.endTime ?? CACurrentMediaTime(),
+                                                  capture.startDate, true)
+            sessionPipeline = nil
+            liveFinal = nil
+            sessionToolBegan = false
+            return out
+        }
+
+        private func abortLiveStroke() {
+            displayLink?.invalidate()
+            displayLink = nil
+            sessionPipeline = nil
+            liveFinal = nil
+            sessionToolBegan = false
+            overlay.isHidden = true
+            overlay.image = nil
+        }
+
+        private func render(_ output: LiveStrokeOutput, in canvas: PKCanvasView) {
+            var strokes = output.strokes
+            if output.replacesLine, parent.symmetry != .off {
+                strokes += SymmetryEngine.mirror(strokes: strokes, mode: parent.symmetry,
+                                                 canvasSize: parent.canvasSize)
+            }
+            let zoom = max(canvas.zoomScale, 0.0001)
+            let visible = CGRect(x: canvas.bounds.minX / zoom, y: canvas.bounds.minY / zoom,
+                                 width: canvas.bounds.width / zoom, height: canvas.bounds.height / zoom)
+            let drawing = PKDrawing(strokes: strokes)
+            var rect = drawing.bounds.insetBy(dx: -2, dy: -2).intersection(visible)
+            guard !strokes.isEmpty, !rect.isNull, rect.width > 0.5, rect.height > 0.5 else {
+                overlay.isHidden = true
+                overlay.image = nil
+                return
+            }
+            // Snap the overlay to whole screen points so it lands in register.
+            let onScreen = CGRect(x: rect.minX * zoom, y: rect.minY * zoom,
+                                  width: rect.width * zoom, height: rect.height * zoom).integral
+            rect = CGRect(x: onScreen.minX / zoom, y: onScreen.minY / zoom,
+                          width: onScreen.width / zoom, height: onScreen.height / zoom)
+            let scale = zoom * canvas.traitCollection.displayScale
+            overlay.image = LayerCompositor.renderDrawing(drawing, rect: rect, scale: scale)
+            overlay.frame = onScreen
+            overlay.isHidden = false
+            if canvas.subviews.last !== overlay { canvas.bringSubviewToFront(overlay) }
+        }
+
+        private func scheduleOverlayClear(after delay: TimeInterval) {
+            overlayClearWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                // A lifted stroke PencilKit never appended: give up on it.
+                if self.capture?.isTracking != true { self.sessionPipeline = nil; self.liveFinal = nil }
+                self.awaitingRender = false
+                self.clearRetiredOverlays()
+            }
+            overlayClearWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+
+        /// Remove the overlays of committed strokes (PencilKit draws them now).
+        private func clearRetiredOverlays() {
+            retiring.forEach { $0.removeFromSuperview() }
+            retiring.removeAll()
+            if sessionPipeline == nil {
+                overlay.isHidden = true
+                overlay.image = nil
+            }
         }
     }
 }

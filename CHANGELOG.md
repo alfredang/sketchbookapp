@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10]
+- Strokes no longer change when you lift Apple Pencil or your finger. Pressure, speed, taper, smoothing and brush effects such as glow, bristles and sparkles now appear while you draw, so the line you see is the line you keep. With Shape Snap on, the clean shape appears while you hold still.
+- Particle brushes such as Star Scatter, Rainbow Stars, Hearts, Glitter and Snowflakes keep their crisp shapes when you lift: stars, hearts, squares and triangles no longer turn into soft, rounded smudges, and see-through particles stay even instead of blotchy.
+- iPad: Undo and Cast buttons in the top bar, and a one-finger double-tap on the canvas undoes while finger drawing is off. Double-tap Apple Pencil to undo, or choose Switch to Eraser or Do Nothing in Pressure and Smoothing.
+- Apple Pencil pressure works the way it does in Procreate: a light touch draws a light line and a firm press reaches the brush's full size, instead of each stroke being scaled to its own firmest point.
+- Cast to Screen: show your drawing live on a Mac or PC for a class or a meeting. Open alfredang.github.io/sketchbook-cast or the Sketchbook Cast app on the computer, then choose Actions > Cast to Screen and scan the QR code it shows (or type its 6-character code). Every stroke appears on the screen as you draw it, and the screen shows the exact page with all its layers, brushes and photos. Tap the Casting badge to stop.
+- New Pressure and Smoothing settings (Actions menu, or Settings > Drawing): a pressure curve you can drag and shape with up to six points, plus Stabilization, Motion Filtering, Motion Filtering Expression and Pressure Smoothing for every ink brush, and a switch for the two-finger undo and three-finger redo taps.
+
 ## [1.9]
 - Pencil, crayon and watercolor strokes now keep their width and darkness every time, including strokes that Shape Snap turns into a clean shape and strokes you move, scale or transform with Selection.
 - Gradient Map and new Gradient Fill: pick from 16 built-in gradients (Sunset, Mystic, Noir, Venice, Moonlight, Ocean, Neon, Forest and more) or make your own. Tap the gradient bar to add a colour point, drag points to move them, and save your gradients to your library. Gradient Fill paints a linear, radial or angular gradient over your artwork or the whole layer.

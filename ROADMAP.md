@@ -94,6 +94,26 @@ Follow-ups:
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
 
+## 1.10 — Live strokes, Pressure and Smoothing
+
+- **Live stroke rendering** — `StrokeCaptureRecognizer` records raw touch samples; the editor's
+  `LiveStrokePipeline` runs Pen Feel, StreamLine, brush dynamics and effects on them every
+  frame into an overlay while PencilKit's ink is hidden; the lift commits that exact output.
+  The DEBUG probe (`LiveStrokeUITests`) measures 0 changed pixels on lift (was up to 4,305).
+- **Pen Feel** — pressure curve, Stabilization, Motion Filtering (+ Expression), Pressure
+  Smoothing, touch undo gestures toggle (Actions → Pressure and Smoothing, Settings → Drawing).
+- **Cast to Screen** (`Features/Cast`) — scan the QR (or type the code) shown by the Sketchbook
+  Cast viewer (web: alfredang.github.io/sketchbook-cast; Mac/Windows Electron app, repo
+  `desktop/sketchbook-cast`). `CastSession` writes to Firebase RTDB `cast/<CODE>` over REST
+  (edtools-whiteboard-asia, rules in the whiteboard repo's `database.rules.json`): heartbeat,
+  live stroke points at ~12 Hz from the capture recognizer, and a debounced JPEG of the page.
+  `CastUITests` plays the screen (`TEST_RUNNER_CAST_CODE=<code>` joins a real viewer).
+  Follow-ups: the Android sender, signed/notarised desktop installers, page-flip animation on
+  the viewer, a laser-pointer mode.
+- Follow-ups: a brush cursor outline, right-hand interface option, live preview of the mirror
+  for pencil / crayon / watercolor with symmetry on, and an incremental overlay renderer if
+  very long strokes lag on older iPads.
+
 ## 1.9 — Gradients, filters, sharing (build 24)
 
 - **Stable textured strokes** — Shape Snap, Selection transforms and stroke effects rebuild

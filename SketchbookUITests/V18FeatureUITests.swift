@@ -205,6 +205,13 @@ final class V18FeatureUITests: XCTestCase {
             sleep(1)
             shot("04-colour-\(mode.lowercased())")
         }
+        // Palettes saved by earlier runs persist and push the built-in
+        // swatches out of reach: delete them first.
+        let oldPalette = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete Palette'")).firstMatch
+        var removed = 0
+        while oldPalette.waitForExistence(timeout: 1) && oldPalette.isHittable && removed < 40 {
+            oldPalette.tap(); removed += 1
+        }
         // Palettes: create a palette, then pick a built-in swatch.
         tapWhenHittable(app, app.buttons["New palette"].firstMatch)
         sleep(1)

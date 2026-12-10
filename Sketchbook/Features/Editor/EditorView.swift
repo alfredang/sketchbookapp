@@ -26,6 +26,8 @@ struct EditorView: View {
     @State private var showColorPanel = false
     @State private var showReplay = false
     @State private var showAddText = false
+    @State private var showPenFeel = false
+    @State private var showCast = false
     /// Global location of a colour being dragged from the colour button.
     @State private var colorDropPoint: CGPoint?
     /// On-screen (global) frame of the canvas, for Colour Drop.
@@ -83,6 +85,7 @@ struct EditorView: View {
                     .background(Theme.background)
                     .overlay(alignment: .bottom) { Deferred { pageControl } }
                     .overlay(alignment: .leading) { Deferred { brushSidebar } }
+                    .overlay(alignment: .topTrailing) { CastChip { showCast = true } }
             }
             // iPad: docked, collapsible, tabbed inspector on the right.
             if isRegular {
@@ -101,6 +104,27 @@ struct EditorView: View {
         .sheet(isPresented: $showColorPanel) {
             ColorPanelSheet(vm: vm).presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showCast) {
+            NavigationStack {
+                CastConnectView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showCast = false }
+                        }
+                    }
+            }
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showPenFeel) {
+            NavigationStack {
+                PenFeelSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showPenFeel = false }
+                        }
+                    }
+            }
+        }
         .sheet(isPresented: $showAddText) {
             TextLayerSheet(vm: vm, editingIndex: nil) { idx in
                 if let idx, vm.document.layers.indices.contains(idx) {
@@ -117,6 +141,7 @@ struct EditorView: View {
         }
         .onAppear {
             vm.attach(store: store)
+            CastSession.shared.attach(vm)
             // Default to a landscape-locked canvas on iPad; unlock or re-lock
             // any time via ••• → Orientation. (Disabled under UI tests, where
             // a forced rotation desyncs XCUITest's coordinate space.)
@@ -125,7 +150,7 @@ struct EditorView: View {
                 orientation.lock(to: .landscape)
             }
         }
-        .onDisappear { vm.save(); orientation.unlock() }
+        .onDisappear { vm.save(); orientation.unlock(); CastSession.shared.detach(vm) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background || phase == .inactive { vm.save() }
         }
@@ -382,6 +407,12 @@ struct EditorView: View {
     private var leadingTools: some View {
         Deferred { overflowMenu }
         ShareMenuButton(vm: vm)
+        if isRegular {
+            CastBarButton { vm.commitSelection(); showCast = true }
+            iconButton("arrow.uturn.backward", label: "Undo") { vm.undo() }
+                .disabled(!vm.canUndo)
+                .accessibilityIdentifier("topUndo")
+        }
         iconButton("wand.and.stars", label: "Adjustments") {
             openPicker(.adjust) { showAdjustments = true }
         }
@@ -826,6 +857,12 @@ struct EditorView: View {
             Divider()
             Deferred { guidesMenuContent }
             Divider()
+            Button { showPenFeel = true } label: {
+                Label("Pressure and Smoothing", systemImage: "scribble.variable")
+            }
+            Button { vm.commitSelection(); showCast = true } label: {
+                Label("Cast to Screen", systemImage: "rectangle.on.rectangle")
+            }
             Button { vm.setFingerDrawing(!vm.fingerDrawingEnabled) } label: {
                 Label(vm.fingerDrawingEnabled ? "Finger Drawing: On" : "Finger Drawing: Off",
                       systemImage: vm.fingerDrawingEnabled ? "hand.draw.fill" : "hand.draw")
@@ -1155,11 +1192,19 @@ struct EditorView: View {
                    onTwoFingerTap: { if vm.canUndo { vm.undo() } },
                    onThreeFingerTap: { if vm.canRedo { vm.redo() } },
                    onPencilAction: { vm.togglePencilEraser() },
+                   onPencilDoubleTap: {
+                       switch PenFeelStore.current.pencilDoubleTap {
+                       case .undo: if vm.canUndo { vm.undo() }
+                       case .eraser: vm.togglePencilEraser()
+                       case .off: break
+                       }
+                   },
                    onViewportChange: { zoom, offset in
                        canvasZoom = zoom
                        canvasOffset = offset
                    },
                    strokeProcessor: vm.strokeProcessor,
+                   livePipeline: vm.livePipeline,
                    eyedropperEnabled: vm.pencilOnly && !vm.eyedropperArmed
                        && (vm.toolMode == .draw || vm.toolMode == .erase),
                    onEyedropper: { state, point in
@@ -1307,7 +1352,14 @@ struct EditorView: View {
                     .onEnded { _ in vm.endSprinkle() })
             Canvas { ctx, _ in
                 for particle in vm.particles {
-                    StampEngine.draw(particle, in: &ctx, scale: eff)
+                    if let image = particle.preview {
+                        let r = particle.previewRect
+                        ctx.draw(Image(uiImage: image),
+                                 in: CGRect(x: r.minX * eff, y: r.minY * eff,
+                                            width: r.width * eff, height: r.height * eff))
+                    } else {
+                        StampEngine.draw(particle, in: &ctx, scale: eff)
+                    }
                 }
             }
             .frame(width: disp.width, height: disp.height)

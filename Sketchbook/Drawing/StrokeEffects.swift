@@ -26,6 +26,16 @@ enum StrokeEffect {
     case sprinkle(StampStyle, every: CGFloat, size: CGFloat)
 }
 
+extension StrokeEffect {
+    /// The effect replaces the drawn line rather than adding to it.
+    var replacesLine: Bool {
+        switch self {
+        case .strands, .dashed, .rainbow, .jagged: return true
+        case .glow, .sketchy, .outline, .shadow, .sprinkle: return false
+        }
+    }
+}
+
 enum StrokeEffects {
 
     static func apply(_ effects: [StrokeEffect], to strokes: [PKStroke]) -> [PKStroke] {
@@ -76,12 +86,12 @@ enum StrokeEffects {
             return (0..<max(count, 1)).map { k in
                 let f = count > 1 ? CGFloat(k) / CGFloat(count - 1) - 0.5 : 0
                 let base = f * spread * width
-                let off = base + CGFloat.random(in: -jitter...jitter) * width * 0.3
-                let wScale = (2.2 / CGFloat(max(count, 1))) * (1 + CGFloat.random(in: -jitter...jitter) * 0.5)
-                let a = alpha(color) * (jitter > 0 ? CGFloat.random(in: 0.55...1) : 1)
+                let off = base + StrokeRandom.cgFloat(in: -jitter...jitter) * width * 0.3
+                let wScale = (2.2 / CGFloat(max(count, 1))) * (1 + StrokeRandom.cgFloat(in: -jitter...jitter) * 0.5)
+                let a = alpha(color) * (jitter > 0 ? StrokeRandom.cgFloat(in: 0.55...1) : 1)
                 // Bristles drop out at slightly different points.
-                let trimStart = jitter > 0 ? Int(CGFloat(pts.count) * CGFloat.random(in: 0...0.08)) : 0
-                let trimEnd = jitter > 0 ? Int(CGFloat(pts.count) * CGFloat.random(in: 0...0.12)) : 0
+                let trimStart = jitter > 0 ? Int(CGFloat(pts.count) * StrokeRandom.cgFloat(in: 0...0.08)) : 0
+                let trimEnd = jitter > 0 ? Int(CGFloat(pts.count) * StrokeRandom.cgFloat(in: 0...0.12)) : 0
                 let range = trimStart..<max(trimStart + 2, pts.count - trimEnd)
                 let moved = range.map { i in
                     offset(pts[i], by: CGVector(dx: normals[i].dx * off, dy: normals[i].dy * off))
@@ -94,8 +104,8 @@ enum StrokeEffects {
             let normals = normalsOf(pts)
             var out = [stroke]
             for _ in 0..<copies {
-                let phase = CGFloat.random(in: 0...(2 * .pi))
-                let freq = CGFloat.random(in: 0.01...0.03)
+                let phase = StrokeRandom.cgFloat(in: 0...(2 * .pi))
+                let freq = StrokeRandom.cgFloat(in: 0.01...0.03)
                 let amp = wobble * width
                 let moved = pts.enumerated().map { i, p -> PKStrokePoint in
                     let o = amp * sin(CGFloat(i) * freq * 6 + phase)
@@ -136,7 +146,7 @@ enum StrokeEffects {
             var moved: [PKStrokePoint] = []
             for i in stride(from: 0, to: pts.count, by: every) {
                 let o = (i / every).isMultiple(of: 2) ? amplitude * width : -amplitude * width
-                let jitter = o * CGFloat.random(in: 0.4...1.2)
+                let jitter = o * StrokeRandom.cgFloat(in: 0.4...1.2)
                 moved.append(offset(pts[i], by: CGVector(dx: normals[i].dx * jitter, dy: normals[i].dy * jitter)))
             }
             if let last = pts.last { moved.append(last) }

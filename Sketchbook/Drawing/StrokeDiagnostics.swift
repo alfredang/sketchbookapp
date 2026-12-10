@@ -95,6 +95,12 @@ enum StrokeDiagnostics {
 /// a stroke that changes on screen after the pencil lifts.
 enum CanvasProbe {
     private static var counter = 0
+    /// RGBA pixels of the last "live" snapshot, compared with "settled".
+    private static var livePixels: [UInt8] = []
+    /// Brush id written on each line (set by the DEBUG brush sweep).
+    static var label = ""
+    static let settledNotification = Notification.Name("CanvasProbeSettled")
+
     static func snap(_ view: UIView, tag: String) {
         guard let dir = ProcessInfo.processInfo.environment["STROKE_DIAG_DIR"] else { return }
         if tag == "live" { counter += 1 }
@@ -102,9 +108,10 @@ enum CanvasProbe {
             view.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
         }
         var n = 0
+        var buf: [UInt8] = []
         if let cg = img.cgImage {
             let w = cg.width, h = cg.height
-            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            buf = [UInt8](repeating: 0, count: w * h * 4)
             if let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                    space: CGColorSpaceCreateDeviceRGB(),
                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
@@ -112,12 +119,27 @@ enum CanvasProbe {
                 for i in stride(from: 3, to: buf.count, by: 4) where buf[i] > 60 { n += 1 }
             }
         }
+        var line = "canvas-\(counter)-\(tag): brush=\(label.isEmpty ? "-" : label) darkPixels=\(n)"
+        if tag == "live" {
+            livePixels = buf
+        } else if livePixels.count == buf.count {
+            // A pixel "changed" when any channel moved by more than 48/255.
+            var changed = 0
+            for i in stride(from: 0, to: buf.count, by: 4) {
+                for c in 0..<4 where abs(Int(buf[i + c]) - Int(livePixels[i + c])) > 48 {
+                    changed += 1
+                    break
+                }
+            }
+            line += " changed=\(changed)"
+        }
+        line += "\n"
         let url = URL(fileURLWithPath: dir)
         try? img.pngData()?.write(to: url.appendingPathComponent("canvas-\(counter)-\(tag).png"))
-        let line = "canvas-\(counter)-\(tag): darkPixels=\(n)\n"
         let log = url.appendingPathComponent("canvas.txt")
         if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
         else { try? line.write(to: log, atomically: true, encoding: .utf8) }
+        if tag == "settled" { NotificationCenter.default.post(name: settledNotification, object: nil) }
     }
 }
 #endif
