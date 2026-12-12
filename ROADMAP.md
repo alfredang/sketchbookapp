@@ -29,6 +29,11 @@ approved on the App Store).
 
 ## P1 — Quality / UX
 
+- **Smudge follow-ups (1.11).** Smudge uses a soft round tip only: add textured tips
+  (smudge with any brush, as Procreate does), pressure → size, and mirrored dabs for
+  Symmetry. The PNG encode on lift is synchronous (as Alpha Lock's is); measure it on
+  large canvases on a device and move it off the main thread if it hitches.
+
 - **Brush-size label is nominal.** The size slider value is mapped onto each brush's own
   size range (`BrushType.nativeSizeRange`, 1.8), so the `"NN pt"` label is not the literal
   point width.

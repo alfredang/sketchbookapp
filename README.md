@@ -75,17 +75,20 @@ Sketchbook/
 ├── App/            SketchbookApp (entry), Info.plist, entitlements
 ├── Theme/          Brand tokens (Theme.swift), color-hex helpers
 ├── Models/         SketchDocument (multi-page), Page, Layer, BrushType (+Dynamics),
-│                   BrushSettings, Template
+│                   BrushSettings, PenFeel, CanvasSpec (canvas sizes + limits), Template
 ├── Store/          DocumentStore — iCloud + local persistence
-├── Drawing/        CanvasView (PencilKit), BrushDynamics, StrokeProcessing,
-│                   StrokeEffects, StampEngine, ShapeRecognizer, SelectionEngine,
-│                   SymmetryEngine, FloodFill, FilterEngine, AdjustmentEngine,
+├── Drawing/        CanvasView (PencilKit), LiveStroke, BrushDynamics, StrokeProcessing,
+│                   StrokeEffects, StampEngine, SmudgeEngine + SmudgeInput, ShapeRecognizer,
+│                   SelectionEngine, SymmetryEngine, FloodFill, FilterEngine, AdjustmentEngine,
 │                   TemplateRenderer, LayerCompositor, ColorSampler
 ├── AR/             ARSketchView / ARSketchScreen (RealityKit)
 └── Features/
     ├── Gallery/    Browse, new-sketch sheet, duplicate, delete
-    ├── Editor/     EditorView, EditorViewModel (+Selection, +Studio), toolbar panels,
+    ├── Editor/     EditorView, EditorViewModel (+Selection, +Studio, +Smudge), toolbar panels,
     │               BrushSettingsView, ColorPanel, SelectionOverlay, ReplayView, TextLayerSheet
+    ├── Share/      Share menu + exporter (PNG / JPEG / PDF / Instagram)
+    ├── Cast/       Cast to Screen (live stream to the sketchbook-cast viewer)
+    ├── Settings/   Settings, Pressure and Smoothing (Pen Feel)
     └── About/      About + Feedback tabs (Tertiary Infotech house style)
 ```
 
@@ -94,12 +97,14 @@ layer stack (layers store serialized `PKDrawing` data + optional raster images).
 **one persistent `PKCanvasView`** for the active layer; inactive layers are composited to images and
 stacked in z-order, mirroring the canvas's live zoom/offset so every layer stays in register at any
 zoom. All `PKDrawing` rasterisation runs under light traits (Dark Mode inverts PencilKit ink).
-Brushes are data-driven `BrushType`s: PencilKit offers seven inks, so the app renders strokes
-itself. The canvas captures the raw touch samples, runs the stroke pipeline (Pen Feel pressure
-curve and stabilization, StreamLine smoothing, per-brush dynamics, brush effects) on them every
-frame and shows the result in a live overlay with PencilKit's own ink hidden; on lift the same
-result is committed in one undo step, so strokes never change when the Pencil lifts. Particle
-brushes are stamped by `StampEngine`.
+Brushes are data-driven `BrushType`s. Plain brushes (pens, pencils, markers, charcoal, pastels)
+draw directly with PencilKit's native ink, so pressure and tilt come from Apple Pencil and the
+stroke is never replaced on lift. Effect brushes (glow, bristles, sparkle trails …) run the
+stroke pipeline (Pen Feel pressure curve and stabilization, StreamLine smoothing, per-brush
+dynamics, brush effects) on the raw touch samples every frame and show the result in a live
+overlay; on lift the same result is committed in one undo step. Particle brushes are stamped by
+`StampEngine`. The Smudge tool works on pixels: a stroke bakes the active layer to one image and
+drags its paint with soft dabs (`SmudgeEngine`, vDSP), shown live in a tiled view inside the canvas.
 Pencil, crayon and watercolor strokes are never rebuilt (PencilKit's hidden per-point texture
 state would be lost and the line would thin), so they keep PencilKit's own pressure, tilt and grain.
 Symmetry mirrors freshly drawn strokes on commit. Color fill vector-fills placed shapes or

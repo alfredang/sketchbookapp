@@ -182,6 +182,19 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   `CanvasLimits.maxLayers(for:)`, about a third of device memory at 4 B/px, like Procreate).
   Every path that adds a layer must `guard ensureLayerRoom()` first. Custom Size number
   fields clamp only when editing ends (clamping per keystroke rewrites the number mid-typing).
+- **Smudge** (1.11): a pixel tool, so a stroke bakes the active layer to raster (image +
+  strokes → one image, like Alpha Lock), one undo step. `SmudgeRecognizer` on the ONE canvas
+  (PencilKit's `drawingGestureRecognizer` is disabled while `toolMode == .smudge`; pinch-zoom
+  and the Pencil-only policy still apply; a second touch within 0.35 s cancels the stroke).
+  `SmudgeSession` (Drawing/SmudgeEngine.swift) smudges a premultiplied RGBA bitmap with soft
+  dabs carrying paint; keep the per-dab maths in vDSP (Swift loops are ~10× slower in Debug)
+  and dab spacing at 1–3 px (10% of the diameter printed a comb of stripes).
+  `SmudgeDisplayView` sits inside the canvas and re-uploads only dirty 256² tiles; while it
+  shows, `vm.smudgeHidesActive` hides the layer's own raster + strokes, and both swap back in
+  the same run-loop turn (never both on screen: translucent paint would double up). Check
+  with the DEBUG sheet `SIMCTL_CHILD_SMUDGE_SHEET_PATH=<png>` and `SmudgeUITests`. UI-test
+  pixel reads: draw the screenshot through `UIImage` and take points from the element frame;
+  on a landscape simulator the raw CGImage and `screenPoint` are portrait.
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 

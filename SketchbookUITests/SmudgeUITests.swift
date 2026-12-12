@@ -39,7 +39,10 @@ final class SmudgeUITests: XCTestCase {
     /// raw CGImage of a landscape simulator screen is portrait).
     private func brightness(_ app: XCUIApplication, _ x: CGFloat, _ y: CGFloat) -> Double {
         let shot = XCUIScreen.main.screenshot().image
-        let p = point(app, x, y).screenPoint
+        // From the element frame: on a landscape simulator `screenPoint`
+        // comes back in portrait coordinates, the frame does not.
+        let f = app.descendants(matching: .any)["drawingCanvas"].firstMatch.frame
+        let p = CGPoint(x: f.minX + f.width * x, y: f.minY + f.height * y)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let block = UIGraphicsImageRenderer(size: CGSize(width: 5, height: 5), format: format).image { _ in
@@ -111,7 +114,8 @@ final class SmudgeUITests: XCTestCase {
         let done = app.navigationBars.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 1.5) { done.tap(); sleep(1) }
         drag(app, from: (0.70, 0.30), to: (0.70, 0.70))
-        XCTAssertLessThan(brightness(app, 0.70, 0.50), 150, "the brush should draw after smudging")
         shot("4-brush-again")
+        // The default pen is a fine line: a 5×5 sample only part-covers it.
+        XCTAssertLessThan(brightness(app, 0.70, 0.50), paper - 30, "the brush should draw after smudging")
     }
 }
