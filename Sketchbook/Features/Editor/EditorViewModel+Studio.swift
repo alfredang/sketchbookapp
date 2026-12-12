@@ -88,11 +88,13 @@ extension EditorViewModel {
     func updateBrushSettings(_ settings: BrushSettings, for brush: BrushType) {
         BrushSettingsStore.save(settings, for: brush)
         if brush == self.brush { brushSettings = settings }
+        if brush == eraserBrush { eraserBrushSettings = settings }
     }
 
     func resetBrushSettings(for brush: BrushType) {
         BrushSettingsStore.reset(brush)
         if brush == self.brush { brushSettings = BrushSettingsStore.settings(for: brush) }
+        if brush == eraserBrush { eraserBrushSettings = BrushSettingsStore.settings(for: brush) }
     }
 
     // MARK: - Text layers

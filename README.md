@@ -32,7 +32,7 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 📏 **Size & opacity** | Labelled Size / Opacity sidebar on the canvas edge with a live size and opacity preview and an Eyedropper button; iPad top bar has a brush size menu with presets |
 | 🎨 **Colour panel** | Procreate-style **Disc** (hue ring around a round saturation / brightness disc), Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
-| 🧽 **Eraser** | Bitmap eraser with adjustable size + live preview |
+| 🧽 **Eraser** | Standard bitmap eraser, or erase with any library brush (airbrush, pencil, charcoal, spray can…) with its own size and opacity, like Procreate; brush erasing works on fills and photos too |
 | 👆 **Smudge** | Drag paint around like a wet finger, with adjustable size and strength (soft blend to full pull); one undo step per stroke |
 | 🪢 **Selection & Transform** | Freehand / Rectangle / Ellipse selection with Invert; move, scale, rotate; Freeform / Uniform / Distort, flip, rotate 45° |
 | ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits. Top-bar Undo on iPad, two-finger tap (or one-finger double-tap when finger drawing is off) to undo, three-finger tap to redo, and Apple Pencil double-tap to undo (or switch to the eraser) |

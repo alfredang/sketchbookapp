@@ -11,7 +11,7 @@ struct BrushPanel: View {
         NavigationStack {
             BrushPickerContent(vm: vm)
                 .background(Theme.background.ignoresSafeArea())
-                .navigationTitle("Brushes")
+                .navigationTitle(vm.toolMode == .erase ? "Eraser" : "Brushes")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -23,15 +23,21 @@ struct BrushPanel: View {
 /// Brush Library (Procreate layout): categories in a narrow left column,
 /// the selected category's brushes on the right, each shown as a live stroke
 /// preview rendered by the real brush engine. Embeddable anywhere.
+/// While the eraser is the tool it picks the ERASER's brush (Procreate: any
+/// brush can erase), with the Standard vector eraser pinned on top.
 struct BrushPickerContent: View {
     @ObservedObject var vm: EditorViewModel
     @State private var category: BrushType.Category = .sparkles
     @State private var settingsFor: BrushType?
 
+    /// The library is choosing the eraser's brush.
+    private var forEraser: Bool { vm.toolMode == .erase }
+
     var body: some View {
         VStack(spacing: 0) {
-            settingsBar
+            if forEraser { eraserBar } else { settingsBar }
             Divider()
+            if forEraser { standardEraserRow; Divider() }
             library
         }
         .sheet(item: $settingsFor) { brush in
@@ -58,6 +64,55 @@ struct BrushPickerContent: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Theme.surface)
+    }
+
+    /// Eraser mode: the eraser's brush + its Brush Settings.
+    private var eraserBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: vm.eraserBrush?.systemImage ?? "eraser").foregroundStyle(Theme.primary)
+            Text(vm.eraserBrush.map { "Erase with \($0.title)" } ?? "Standard Eraser")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            Spacer()
+            if let b = vm.eraserBrush {
+                Button { settingsFor = b } label: {
+                    Label("Brush Settings", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.medium))
+                }
+                .accessibilityLabel("Eraser Brush Settings")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Theme.surface)
+    }
+
+    /// PencilKit's vector eraser: strokes stay editable, but it can't erase
+    /// fills, photos or text, and has no texture.
+    private var standardEraserRow: some View {
+        let selected = vm.eraserBrush == nil
+        return Button { vm.selectEraserBrush(nil) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "eraser").font(.title3)
+                    .foregroundStyle(selected ? .white : Theme.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Standard Eraser").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? .white : Theme.ink)
+                    Text(selected
+                         ? "Keeps strokes editable. Pick a brush below to erase with its texture, and to erase fills, photos and text."
+                         : "Keeps strokes editable. Brush erasers flatten the layer.")
+                        .font(.caption)
+                        .foregroundStyle(selected ? .white.opacity(0.85) : Theme.mutedInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(.white) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(selected ? Theme.primary : Theme.surface,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(8)
+        .accessibilityLabel("Standard Eraser")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var library: some View {
@@ -91,10 +146,11 @@ struct BrushPickerContent: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(BrushType.brushes(in: category).filter { $0 != .pencil }) { brush in
+                    // The eraser takes the plain pencil brush (grades set a colour).
+                    ForEach(BrushType.brushes(in: category).filter { forEraser || $0 != .pencil }) { brush in
                         brushRow(brush)
                     }
-                    if category == .sketching {
+                    if category == .sketching && !forEraser {
                         Text("PENCILS").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
                             .padding(.top, 8)
                         ForEach(PencilGrade.allCases) { grade in pencilRow(grade) }
@@ -104,7 +160,8 @@ struct BrushPickerContent: View {
             }
         }
         .onAppear {
-            if vm.pencilGrade != nil { category = .sketching } else { category = vm.brush.category }
+            if forEraser { category = vm.eraserBrush?.category ?? .airbrushing }
+            else if vm.pencilGrade != nil { category = .sketching } else { category = vm.brush.category }
         }
     }
 
@@ -116,7 +173,7 @@ struct BrushPickerContent: View {
     private func brushRow(_ brush: BrushType) -> some View {
         let selected = isSelectedBrush(brush)
         Button {
-            vm.selectBrush(brush)
+            if forEraser { vm.selectEraserBrush(brush) } else { vm.selectBrush(brush) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
@@ -159,7 +216,7 @@ struct BrushPickerContent: View {
     }
 
     private func isSelectedBrush(_ brush: BrushType) -> Bool {
-        vm.brush == brush && vm.pencilGrade == nil
+        forEraser ? vm.eraserBrush == brush : (vm.brush == brush && vm.pencilGrade == nil)
     }
 }
 

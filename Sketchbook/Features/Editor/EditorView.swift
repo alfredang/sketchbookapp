@@ -174,6 +174,10 @@ struct EditorView: View {
         .onChange(of: vm.brush) { _, brush in
             if brush.isStamp { canvasHandle.resetZoom() }
         }
+        .onChange(of: vm.eraserBrush) { _, brush in
+            // Particle erasers place stamps at the fit scale, like particle brushes.
+            if brush?.isStamp == true { canvasHandle.resetZoom() }
+        }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -556,16 +560,24 @@ struct EditorView: View {
             .accessibilityLabel("Eyedropper")
             .accessibilityIdentifier("sidebarEyedropper")
 
-            // Procreate layout: while smudging, the lower slider is Strength.
-            let lowerValue = smudging ? vm.smudgeSettings.strength : vm.brushOpacity
+            // Procreate layout: while smudging, the lower slider is Strength;
+            // while erasing, the eraser's own opacity (brush erasers only).
+            let lowerValue = smudging ? vm.smudgeSettings.strength : erasing ? vm.eraseOpacity : vm.brushOpacity
             sidebarTitle(smudging ? "Strength" : "Opacity", icon: "circle.lefthalf.filled")
-            VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : $vm.brushOpacity,
+            VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : erasing ? $vm.eraseOpacity : $vm.brushOpacity,
                            range: smudging ? SmudgeSettings.strengthRange : 0.05...1,
-                           label: smudging ? "Smudge strength" : "Brush opacity",
+                           label: smudging ? "Smudge strength" : erasing ? "Eraser opacity" : "Brush opacity",
                            valueText: "\(Int((lowerValue * 100).rounded()))%") {
                 if smudging {
                     SmudgeStrengthPreview(strength: vm.smudgeSettings.strength, color: vm.color)
                         .frame(width: 56, height: 28)
+                } else if erasing {
+                    ZStack {
+                        CheckerboardBackground()
+                        Theme.ink.opacity(0.15 + 0.6 * vm.eraseOpacity)
+                    }
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
                 } else {
                     ZStack {
                         CheckerboardBackground()
@@ -576,6 +588,9 @@ struct EditorView: View {
                 }
             }
             .frame(height: isRegular ? 150 : 104)
+            // The Standard eraser always erases fully.
+            .disabled(erasing && !vm.isBrushErasing)
+            .opacity(erasing && !vm.isBrushErasing ? 0.4 : 1)
             Text("\(Int((lowerValue * 100).rounded()))%")
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Theme.ink)
@@ -722,12 +737,20 @@ struct EditorView: View {
     }
 
     // Eraser — tap to select; tap again (when active) to adjust size.
+    // Eraser — tap to select; tap again (when active) for the eraser's brush
+    // library (Procreate: any brush can erase). Long-press: erase with the
+    // current brush, or go back to the Standard eraser.
     private var eraserButton: some View {
         Button {
-            if vm.toolMode == .erase { showWidth = true } else { vm.toolMode = .erase; Haptics.select() }
+            if vm.toolMode == .erase {
+                openPicker(.brush) { showBrushes = true }
+            } else {
+                vm.toolMode = .erase
+                Haptics.select()
+            }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "eraser")
+                Image(systemName: vm.eraserBrush == nil ? "eraser" : "eraser.fill")
                 if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
             }
             .foregroundStyle(vm.toolMode == .erase ? .white : Theme.ink)
@@ -735,8 +758,24 @@ struct EditorView: View {
             .background(vm.toolMode == .erase ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
+        .contextMenu {
+            Button { vm.eraseWithCurrentBrush() } label: {
+                Label("Erase with \(vm.brush.title)", systemImage: vm.brush.systemImage)
+            }
+            Button { vm.selectEraserBrush(nil) } label: {
+                Label("Standard Eraser", systemImage: "eraser")
+            }
+            Button {
+                vm.toolMode = .erase
+                openPicker(.brush) { showBrushes = true }
+            } label: {
+                Label("Choose Eraser Brush…", systemImage: "paintbrush.pointed")
+            }
+        }
         .help("Eraser")
         .accessibilityLabel("Eraser")
+        .accessibilityValue(vm.eraserBrush?.title ?? "Standard")
+        .accessibilityHint("Tap again to choose the eraser's brush")
     }
 
     // Shapes — selects shape mode and opens the shape picker.
@@ -1262,7 +1301,11 @@ struct EditorView: View {
                        default: vm.eyedropperEnd(commit: false)
                        }
                    },
-                   smudge: vm.smudgeHooks)
+                   smudge: vm.smudgeHooks,
+                   // Brush eraser: the stroke previews the layers beneath it
+                   // and is cut out of the layer on lift.
+                   eraseBackdrop: vm.isBrushErasing ? { vm.eraseBackdrop() } : nil,
+                   onEraseStrokes: vm.isBrushErasing ? { vm.eraseWithStrokes($0) } : nil)
             .frame(width: disp.width, height: disp.height)
             .opacity((activeLayer?.isVisible ?? false) && !(activeLayer?.isReference ?? false)
                      ? (activeLayer?.opacity ?? 1) : 0)
@@ -1399,15 +1442,31 @@ struct EditorView: View {
                     }
                     .onEnded { _ in vm.endSprinkle() })
             Canvas { ctx, _ in
-                for particle in vm.particles {
-                    if let image = particle.preview {
-                        let r = particle.previewRect
-                        ctx.draw(Image(uiImage: image),
-                                 in: CGRect(x: r.minX * eff, y: r.minY * eff,
-                                            width: r.width * eff, height: r.height * eff))
-                    } else {
-                        StampEngine.draw(particle, in: &ctx, scale: eff)
+                let drawParticles = { (c: inout GraphicsContext) in
+                    for particle in vm.particles {
+                        if let image = particle.preview {
+                            let r = particle.previewRect
+                            c.draw(Image(uiImage: image),
+                                   in: CGRect(x: r.minX * eff, y: r.minY * eff,
+                                              width: r.width * eff, height: r.height * eff))
+                        } else {
+                            StampEngine.draw(particle, in: &c, scale: eff)
+                        }
                     }
+                }
+                if let backdrop = vm.stampEraseBackdrop {
+                    // Particle eraser: the layers beneath show through the
+                    // particles (they are cut out of the layer on release).
+                    let cs = vm.document.canvasSize
+                    ctx.drawLayer { layer in
+                        var l = layer
+                        drawParticles(&l)
+                        l.blendMode = .sourceIn
+                        l.draw(Image(uiImage: backdrop),
+                               in: CGRect(x: 0, y: 0, width: cs.width * eff, height: cs.height * eff))
+                    }
+                } else {
+                    drawParticles(&ctx)
                 }
             }
             .frame(width: disp.width, height: disp.height)

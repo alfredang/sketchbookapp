@@ -34,29 +34,11 @@ final class SmudgeUITests: XCTestCase {
         usleep(250_000)
     }
 
-    /// Mean brightness (0–255) of a 5×5 pt block under a canvas point.
-    /// Drawn through UIImage, which applies the screenshot's orientation (the
-    /// raw CGImage of a landscape simulator screen is portrait).
+    /// Mean brightness (0–255) of a 5×5 pt block under a canvas point, via
+    /// the calibrated sampler in UITestHelpers (simulator and real iPad
+    /// screenshots come back rotated differently in landscape).
     private func brightness(_ app: XCUIApplication, _ x: CGFloat, _ y: CGFloat) -> Double {
-        let shot = XCUIScreen.main.screenshot().image
-        // From the element frame: on a landscape simulator `screenPoint`
-        // comes back in portrait coordinates, the frame does not.
-        let f = app.descendants(matching: .any)["drawingCanvas"].firstMatch.frame
-        let p = CGPoint(x: f.minX + f.width * x, y: f.minY + f.height * y)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let block = UIGraphicsImageRenderer(size: CGSize(width: 5, height: 5), format: format).image { _ in
-            shot.draw(at: CGPoint(x: -p.x + 2.5, y: -p.y + 2.5))
-        }
-        guard let cg = block.cgImage else { return -1 }
-        var data = [UInt8](repeating: 0, count: 5 * 5 * 4)
-        guard let ctx = CGContext(data: &data, width: 5, height: 5, bitsPerComponent: 8, bytesPerRow: 20,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 5, height: 5))
-        var sum = 0
-        for i in stride(from: 0, to: data.count, by: 4) { sum += Int(data[i]) + Int(data[i + 1]) + Int(data[i + 2]) }
-        return Double(sum) / Double(25 * 3)
+        canvasBrightness(app, x, y)
     }
 
     private func shot(_ name: String) {
@@ -80,6 +62,7 @@ final class SmudgeUITests: XCTestCase {
             drag(app, from: (CGFloat(x), 0.30), to: (CGFloat(x), 0.70))
         }
         shot("1-drawn")
+        calibrateCanvasSampling(app, darkAt: 0.305, 0.50)
         let paper = brightness(app, 0.40, 0.50)
         XCTAssertGreaterThan(paper, 200, "the paper right of the block should be light")
 

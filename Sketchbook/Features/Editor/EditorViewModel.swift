@@ -31,6 +31,25 @@ final class EditorViewModel: ObservableObject {
     @Published var color: Color = .black { didSet { syncPendingShapeStyle() } }
     @Published var width: CGFloat = EditorViewModel.defaultBrushSize { didSet { syncPendingShapeStyle() } }
     @Published var eraseWidth: CGFloat = 24
+    /// Erase with a brush (Procreate-style, 1.12). nil = the Standard eraser
+    /// (PencilKit's vector eraser: strokes stay editable). Otherwise the
+    /// eraser paints with this library brush (its shape, texture, dynamics
+    /// and effects) and the stroke's alpha is cut out of the layer
+    /// (`eraseWithStrokes`). Persisted by brush id.
+    @Published var eraserBrush: BrushType? = EditorViewModel.savedEraserBrush {
+        didSet {
+            UserDefaults.standard.set(eraserBrush?.rawValue ?? "", forKey: "eraserBrush")
+            if let b = eraserBrush { eraserBrushSettings = BrushSettingsStore.settings(for: b) }
+        }
+    }
+    /// Brush Settings of `eraserBrush` (cached: read on every tool rebuild).
+    @Published var eraserBrushSettings: BrushSettings =
+        BrushSettingsStore.settings(for: EditorViewModel.savedEraserBrush ?? .pen)
+    /// Brush eraser strength (the Standard eraser always erases fully).
+    @Published var eraseOpacity: Double = 1
+    static var savedEraserBrush: BrushType? {
+        BrushType(rawValue: UserDefaults.standard.string(forKey: "eraserBrush") ?? "")
+    }
     /// Smudge tool size + strength (persisted).
     @Published var smudgeSettings = SmudgeSettings.load() { didSet { smudgeSettings.save() } }
     /// A smudge session is showing the active layer: the editor hides the
@@ -118,6 +137,11 @@ final class EditorViewModel: ObservableObject {
     // which caused input latency when switching tools).
     private var templateCache: (TemplateKind, CGFloat, CGFloat, UIImage)?
     private var layerImageCache: [UUID: UIImage] = [:]
+    /// Everything beneath the active layer (paper, template, lower layers),
+    /// keyed by their content: the brush eraser's preview reveals it.
+    var eraseBackdropCache: (key: Int, image: UIImage)?
+    /// The backdrop fixed for one particle-eraser drag (stamp preview).
+    var stampEraseBackdrop: UIImage?
 
     // MARK: - Unified undo/redo (document snapshots)
     // A single timeline covering ALL content changes — strokes, fills, filter
@@ -310,11 +334,33 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Tool
 
+    /// The eraser paints with a library brush (see `eraserBrush`).
+    var isBrushErasing: Bool { toolMode == .erase && eraserBrush != nil }
+
+    /// The brush the active tool paints with: the eraser's brush while
+    /// brush-erasing, else the drawing brush.
+    var activeBrush: BrushType { isBrushErasing ? (eraserBrush ?? brush) : brush }
+    var activeBrushSettings: BrushSettings { isBrushErasing ? eraserBrushSettings : brushSettings }
+    /// Nominal brush size (1…60) of the active tool. The eraser slider runs
+    /// 4…120 pt, so a brush eraser maps it onto the brush scale.
+    var activeBrushSize: CGFloat {
+        guard isBrushErasing else { return width }
+        return min(max(eraseWidth / 2, BrushType.sizeRange.lowerBound), BrushType.sizeRange.upperBound)
+    }
+    /// Ink colour of the active tool. A brush eraser's stroke is only a
+    /// mask (its alpha is cut out), so it paints black at eraser strength.
+    var activeInkColor: UIColor {
+        isBrushErasing ? UIColor.black.withAlphaComponent(CGFloat(eraseOpacity)) : inkColor
+    }
+
     var currentTool: PKTool {
         switch toolMode {
         case .draw:
             return brush.tool(color: inkColor, width: width, settings: brushSettings)
         case .erase:
+            if let b = eraserBrush, !b.isStamp {
+                return b.tool(color: activeInkColor, width: activeBrushSize, settings: eraserBrushSettings)
+            }
             return PKEraserTool(.bitmap, width: eraseWidth)
         case .fill, .shape, .lasso, .smudge:
             // Fill and shape use overlay gestures, not a PencilKit tool; the
@@ -339,9 +385,10 @@ final class EditorViewModel: ObservableObject {
     /// Effect brushes: Shape Snap (tool rested at the end) or StreamLine +
     /// brush dynamics, then the brush's effects, as one undo step.
     var strokeProcessor: (([PKStroke], Date) -> [PKStroke]?)? {
-        guard toolMode == .draw, !brush.isStamp else { return nil }
+        guard toolMode == .draw || isBrushErasing, !activeBrush.isStamp else { return nil }
+        let brush = activeBrush
         let effects = brush.effects
-        let settings = brushSettings
+        let settings = activeBrushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
         if brush.drawsDirect && !snapOn { return nil }
@@ -389,20 +436,31 @@ final class EditorViewModel: ObservableObject {
     /// replaced on lift): nil, or with Shape Snap on a pipeline that only
     /// adds the snapped shape. nil for stamps and non-draw tools.
     var livePipeline: LiveStrokePipeline? {
-        guard toolMode == .draw, !brush.isStamp, let tool = currentTool as? PKInkingTool else { return nil }
+        guard toolMode == .draw || isBrushErasing, !activeBrush.isStamp,
+              let tool = currentTool as? PKInkingTool else { return nil }
+        let brush = activeBrush
         let effects = brush.effects
-        let settings = brushSettings
+        let settings = activeBrushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
         let direct = brush.drawsDirect
         let replacing = effects.contains(where: \.replacesLine)
-        if direct && !snapOn { return nil }
+        // A brush eraser always needs the overlay: its preview reveals what
+        // lies beneath the stroke (PencilKit's own ink is hidden).
+        let erasing = isBrushErasing
+        if direct && !snapOn && !erasing { return nil }
         let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
+        /// The line PencilKit draws (and commits), rebuilt for the preview
+        /// while erasing hides it. Textured inks get the rebuild compensation.
+        func previewLine(_ raw: PKStroke, _ date: Date) -> [PKStroke] {
+            guard erasing else { return [] }
+            return [native ? PKStroke.rebuilt(ink: ink, points: Array(raw.path), creationDate: date) : raw]
+        }
 
         // PencilKit's ink stays visible unless the app redraws the whole line.
-        let hides = !direct && (!native || replacing)
+        let hides = erasing || (!direct && (!native || replacing))
         return LiveStrokePipeline(hidesInk: hides) { [weak self] samples, now, date, final in
             let raw = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
                                                feel: PenFeelStore.current)
@@ -422,7 +480,8 @@ final class EditorViewModel: ObservableObject {
                 }
                 if direct {
                     // PencilKit draws the stroke; nothing to add or replace.
-                    return LiveStrokeOutput(strokes: [], replacesLine: false, snapped: nil)
+                    return LiveStrokeOutput(strokes: [], replacesLine: false, snapped: nil,
+                                            preview: previewLine(raw, date))
                 }
                 if native {
                     // PencilKit draws the textured line itself; the overlay
@@ -430,7 +489,8 @@ final class EditorViewModel: ObservableObject {
                     let out = StrokeEffects.apply(effects, to: [raw])
                     if replacing { return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil) }
                     let extras = out.filter { $0.ink.color != raw.ink.color || $0.path.count != raw.path.count }
-                    return LiveStrokeOutput(strokes: extras, replacesLine: false, snapped: nil)
+                    return LiveStrokeOutput(strokes: extras, replacesLine: false, snapped: nil,
+                                            preview: previewLine(raw, date))
                 }
                 let smoothed = StrokeProcessing.smooth(raw, amount: settings.smoothing)
                 let processed = BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper,
@@ -561,6 +621,20 @@ final class EditorViewModel: ObservableObject {
     func togglePencilEraser() {
         toolMode = (toolMode == .erase) ? .draw : .erase
         Haptics.select()
+    }
+
+    /// Pick the eraser's brush (nil = Standard vector eraser) and switch to
+    /// the eraser.
+    func selectEraserBrush(_ b: BrushType?) {
+        eraserBrush = b
+        toolMode = .erase
+        Haptics.select()
+    }
+
+    /// Procreate's long-press on the eraser: erase with the current brush.
+    func eraseWithCurrentBrush() {
+        selectEraserBrush(brush)
+        showToast("Erasing with \(brush.title)")
     }
 
     // MARK: - Finger drawing
@@ -1016,18 +1090,22 @@ final class EditorViewModel: ObservableObject {
     @Published var particles: [StampParticle] = []
     private var lastSprinklePoint: CGPoint?
 
-    var isStampActive: Bool { toolMode == .draw && brush.isStamp }
+    /// A particle brush is active: drawing with it, or erasing with it.
+    var isStampActive: Bool { activeBrush.isStamp && (toolMode == .draw || isBrushErasing) }
 
     /// Scatter particles along the drag. `point` is in canvas coordinates;
     /// `displayScale` converts the nominal brush size to canvas pixels so the
     /// sprinkle matches the on-screen brush size.
     func sprinkle(at point: CGPoint, displayScale: CGFloat) {
-        guard let style = brush.stampStyle(brushSettings), !activeLayerLocked,
+        let settings = activeBrushSettings
+        guard let style = activeBrush.stampStyle(settings), !activeLayerLocked,
               particles.count < StampEngine.maxParticlesPerStroke else { return }
-        let brushSize = width / max(displayScale, 0.0001) * 0.9
+        // Particle eraser: the preview reveals the layers beneath.
+        if isBrushErasing, lastSprinklePoint == nil { stampEraseBackdrop = eraseBackdrop() }
+        let brushSize = activeBrushSize / max(displayScale, 0.0001) * 0.9
         let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
                                       brushSize: brushSize,
-                                      color: inkColor.multiplyingAlpha(CGFloat(brushSettings.opacity)))
+                                      color: activeInkColor.multiplyingAlpha(CGFloat(settings.opacity)))
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
         particles.append(contentsOf: StampEngine.prepared(new, pixelScale: displayScale * UIScreen.main.scale))
@@ -1035,7 +1113,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Bake the sprinkled particles into the active layer as one undo step.
     func endSprinkle() {
-        defer { particles = []; lastSprinklePoint = nil }
+        defer { particles = []; lastSprinklePoint = nil; stampEraseBackdrop = nil }
         guard !activeLayerLocked, !particles.isEmpty else { return }
         // Exactly the strokes the preview showed.
         var strokes = particles.flatMap(\.strokes)
@@ -1044,6 +1122,7 @@ final class EditorViewModel: ObservableObject {
                                              canvasSize: document.canvasSize)
         }
         guard !strokes.isEmpty else { return }
+        if isBrushErasing { eraseWithStrokes(strokes); return }
         var drawing = activeDrawing
         drawing.strokes.append(contentsOf: strokes)
         activeDrawing = drawing   // snapshots + commits

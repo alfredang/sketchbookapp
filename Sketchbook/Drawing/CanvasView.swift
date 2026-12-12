@@ -79,6 +79,15 @@ struct CanvasView: UIViewRepresentable {
     /// Smudge tool active: PencilKit's drawing gesture is off and one touch
     /// (Pencil, or a finger when fingers draw) drags the layer's pixels.
     var smudge: SmudgeHooks? = nil
+    /// Brush eraser (1.12): what lies beneath the active layer (paper,
+    /// template, lower layers) at canvas size. The live preview shows it
+    /// through the stroke, so erasing looks like erasing while you draw.
+    var eraseBackdrop: (() -> UIImage?)? = nil
+    /// Brush eraser: the finished eraser strokes (processed, mirrored) go
+    /// here to be cut out of the layer, never into the drawing.
+    var onEraseStrokes: (([PKStroke]) -> Void)? = nil
+
+    var isBrushErasing: Bool { onEraseStrokes != nil }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -185,6 +194,7 @@ struct CanvasView: UIViewRepresentable {
             coord.isPullingIn = false
             coord.syncStrokeCount(drawing.strokes.count)
             coord.lastPushedUp = drawing
+            coord.erasePushedIn()
         }
         applyConfig(canvas)
         coord.eyedropperRecognizer?.isEnabled = eyedropperEnabled
@@ -221,7 +231,9 @@ struct CanvasView: UIViewRepresentable {
     private func applyConfig(_ canvas: PKCanvasView) {
         // While the overlay draws strokes, PencilKit's own ink is made
         // transparent (the stroke it records is replaced on commit).
-        if usesLivePipeline, livePipeline?.hidesInk == true, let ink = tool as? PKInkingTool {
+        // A brush eraser's ink is always hidden: it is a mask, never paint.
+        if let ink = tool as? PKInkingTool,
+           isBrushErasing || (usesLivePipeline && livePipeline?.hidesInk == true) {
             canvas.tool = ink.hidingInk
         } else {
             canvas.tool = tool
@@ -302,6 +314,19 @@ struct CanvasView: UIViewRepresentable {
         /// The `FinishedLive.date` whose output the overlay is showing.
         private var overlayOwner: Date?
         private var awaitingRender = false
+        /// Brush eraser: the layer beneath, fixed for the stroke in progress.
+        private var sessionBackdrop: UIImage?
+        /// An eraser stroke was handed to the editor; its bake arrives as a
+        /// pushed-in drawing, after which the reveal overlay can go.
+        private var awaitingErasePush = false
+
+        /// The editor's erase bake reached the canvas: retire the overlay
+        /// once PencilKit has rendered the new drawing.
+        func erasePushedIn() {
+            guard awaitingErasePush else { return }
+            awaitingErasePush = false
+            awaitingRender = true
+        }
         private var overlayClearWork: DispatchWorkItem?
         /// `startDate` of the capture the current session belongs to.
         private var sessionStart: Date?
@@ -626,6 +651,28 @@ struct CanvasView: UIViewRepresentable {
                             result.append(revealed(stroke))
                         }
                     }
+                    if parent.isBrushErasing {
+                        // Brush eraser: the strokes are a mask. They leave the
+                        // drawing at once (their ink was hidden, so nothing
+                        // flashes) and the editor cuts them out of the layer;
+                        // the reveal overlay stays until that bake is drawn.
+                        var mask = result
+                        if parent.symmetry != .off {
+                            mask += SymmetryEngine.mirror(strokes: result, mode: parent.symmetry,
+                                                          canvasSize: parent.canvasSize)
+                        }
+                        newDrawing.strokes.removeLast(added.count)
+                        isApplyingSymmetry = true
+                        canvasView.drawing = newDrawing
+                        isApplyingSymmetry = false
+                        lastStrokeCount = newDrawing.strokes.count
+                        lastPushedUp = newDrawing
+                        awaitingErasePush = true
+                        parent.onEraseStrokes?(mask)
+                        // After the bake (it can take a moment on big canvases).
+                        scheduleOverlayClear(after: 0.5)
+                        return
+                    }
                     if modified {
                         newDrawing.strokes.removeLast(added.count)
                         newDrawing.strokes.append(contentsOf: result)
@@ -706,7 +753,10 @@ struct CanvasView: UIViewRepresentable {
         func captureUpdated() {
             guard let capture, let canvas else { return }
             if canvas.drawingGestureRecognizer.isEnabled {
-                let tool = parent.tool
+                // Cast viewers draw a brush eraser's stroke as an erase.
+                let tool: PKTool = parent.isBrushErasing
+                    ? PKEraserTool(.bitmap, width: (parent.tool as? PKInkingTool)?.width ?? 20)
+                    : parent.tool
                 MainActor.assumeIsolated {
                     CastSession.shared.captureChanged(samples: capture.samples, tracking: capture.isTracking,
                                                       cancelled: capture.wasCancelled, tool: tool)
@@ -759,6 +809,8 @@ struct CanvasView: UIViewRepresentable {
                 return
             }
             sessionPipeline = pipeline
+            // The layer beneath, fetched once per stroke (cached by the editor).
+            sessionBackdrop = parent.isBrushErasing ? parent.eraseBackdrop?() : nil
             if overlay.superview !== canvas {
                 overlay.isUserInteractionEnabled = false
                 overlay.accessibilityElementsHidden = true
@@ -843,8 +895,8 @@ struct CanvasView: UIViewRepresentable {
         }
 
         private func render(_ output: LiveStrokeOutput, in canvas: PKCanvasView) {
-            var strokes = output.strokes
-            if output.replacesLine, parent.symmetry != .off {
+            var strokes = output.strokes + output.preview
+            if output.replacesLine || parent.isBrushErasing, parent.symmetry != .off {
                 strokes += SymmetryEngine.mirror(strokes: strokes, mode: parent.symmetry,
                                                  canvasSize: parent.canvasSize)
             }
@@ -864,10 +916,38 @@ struct CanvasView: UIViewRepresentable {
             rect = CGRect(x: onScreen.minX / zoom, y: onScreen.minY / zoom,
                           width: onScreen.width / zoom, height: onScreen.height / zoom)
             let scale = zoom * canvas.traitCollection.displayScale
-            overlay.image = LayerCompositor.renderDrawing(drawing, rect: rect, scale: scale)
+            let image = LayerCompositor.renderDrawing(drawing, rect: rect, scale: scale)
+            if let backdrop = sessionBackdrop {
+                // Brush eraser: show what lies beneath, through the stroke.
+                overlay.image = Self.reveal(backdrop, through: image, rect: rect, scale: scale)
+            } else {
+                overlay.image = image
+            }
             overlay.frame = onScreen
             overlay.isHidden = false
             if canvas.subviews.last !== overlay { canvas.bringSubviewToFront(overlay) }
+        }
+
+        /// `backdrop` (canvas-sized) cut to `mask`'s alpha over `rect`: the
+        /// paper and lower layers showing through an eraser stroke. Only the
+        /// rect's pixels of the backdrop are read (a crop, not the canvas).
+        static func reveal(_ backdrop: UIImage, through mask: UIImage, rect: CGRect, scale: CGFloat) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = false
+            return UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
+                let local = CGRect(origin: .zero, size: rect.size)
+                mask.draw(in: local)
+                let s = backdrop.scale
+                guard let cg = backdrop.cgImage else { return }
+                let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s)
+                    .integral.intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+                guard !px.isNull, let crop = cg.cropping(to: px) else { return }
+                // Place the whole-pixel crop exactly where it sits in `rect`.
+                let at = CGRect(x: px.minX / s - rect.minX, y: px.minY / s - rect.minY,
+                                width: px.width / s, height: px.height / s)
+                UIImage(cgImage: crop, scale: s, orientation: .up).draw(in: at, blendMode: .sourceIn, alpha: 1)
+            }
         }
 
         private func scheduleOverlayClear(after delay: TimeInterval) {

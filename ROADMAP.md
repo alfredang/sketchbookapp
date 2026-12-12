@@ -29,6 +29,11 @@ approved on the App Store).
 
 ## P1 — Quality / UX
 
+- **Brush eraser follow-ups (1.11).** Erasing bakes the layer to raster and runs the PNG
+  encode on the main thread (as Smudge and Alpha Lock do): measure on big canvases on a
+  device. Erasing a vector shape flattens it, so its shape record (fill hit-testing) is
+  dropped. Smudge with any brush is still to do (see Smudge follow-ups).
+
 - **Smudge follow-ups (1.11).** Smudge uses a soft round tip only: add textured tips
   (smudge with any brush, as Procreate does), pressure → size, and mirrored dabs for
   Symmetry. The PNG encode on lift is synchronous (as Alpha Lock's is); measure it on

@@ -28,6 +28,10 @@ struct LiveStrokeOutput {
     /// top of it (pencil / crayon / watercolor extras such as sketchy copies).
     var replacesLine: Bool
     var snapped: ShapeRecognizer.Kind?
+    /// Shown in the overlay but never committed: a brush eraser hides
+    /// PencilKit's own line, so the overlay previews it (the commit keeps
+    /// PencilKit's stroke).
+    var preview: [PKStroke] = []
 }
 
 /// What the canvas needs from the editor to render strokes live.

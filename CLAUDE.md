@@ -192,9 +192,24 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   `SmudgeDisplayView` sits inside the canvas and re-uploads only dirty 256² tiles; while it
   shows, `vm.smudgeHidesActive` hides the layer's own raster + strokes, and both swap back in
   the same run-loop turn (never both on screen: translucent paint would double up). Check
-  with the DEBUG sheet `SIMCTL_CHILD_SMUDGE_SHEET_PATH=<png>` and `SmudgeUITests`. UI-test
-  pixel reads: draw the screenshot through `UIImage` and take points from the element frame;
-  on a landscape simulator the raw CGImage and `screenPoint` are portrait.
+  with the DEBUG sheet `SIMCTL_CHILD_SMUDGE_SHEET_PATH=<png>` and `SmudgeUITests`.
+- **UI-test pixel reads** (1.11): use `canvasBrightness` / `canvasPeakBrightness` /
+  `canvasBrightFraction` (`UITestHelpers.swift`) after one `calibrateCanvasSampling(app,
+  darkAt:)` on a point known to hold dark paint. A landscape screenshot is a raw PORTRAIT
+  image on both the simulator and a real iPad, and the rotation direction differs, so never
+  hard-code the mapping. Thin bands and sparse speckles need the peak / bright-fraction
+  reads: a 5 pt average misses them.
+- **Brush eraser** (1.11): the eraser can use any library brush (`vm.eraserBrush`, nil =
+  Standard bitmap eraser that keeps strokes editable; persisted under `eraserBrush`, with its
+  own `eraserBrushSettings`). The stroke is drawn with PencilKit's ink hidden while the live
+  overlay shows the layers BELOW revealed through the stroke (`eraseBackdrop`, cached by a
+  hash of those layers); on lift `CanvasView.commit` removes the stroke and hands it to
+  `onEraseStrokes`, which bakes the layer to raster and cuts the stroke out with
+  `.destinationOut` (`LayerCompositor.erase`), one undo step. Particle brushes erase the same
+  way through `endSprinkle`. The stroke's alpha is the mask: a brush erases at its own
+  opacity (Hard Airbrush, 0.65, takes about half) times the Eraser opacity slider, as in
+  Procreate. Tap the active Eraser to open its brush library; touch and hold for the
+  Standard / last brush. Check with `EraserBrushUITests`.
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 

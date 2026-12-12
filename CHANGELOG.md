@@ -8,6 +8,7 @@
 - The Layers panel shows how many layers the page has out of its maximum, and stops adding layers at the limit.
 - Large canvases zoom in further for fine detail.
 - New Smudge tool: drag paint around like a wet finger. Set its size and strength, from a soft blend to a full pull. Each smudge stroke is one undo step.
+- Erase with any brush, like Procreate: tap the Eraser again to open its brush library and erase with an airbrush, a pencil, charcoal, a spray can or any other brush, so you can draw with one brush and erase with another for soft fades, grainy edges and speckled highlights. The eraser keeps its own brush, size and opacity, separate from the brush you draw with. A brush eraser works on fills and photos as well as strokes, and flattens the layer it erases; the Standard Eraser keeps strokes editable.
 - The Disc colour picker is now round, like Procreate: a hue ring around a circular disc, with white at the upper left, the pure colour at the upper right and black along the bottom.
 
 ## [1.10]

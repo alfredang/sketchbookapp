@@ -170,14 +170,18 @@ final class V14FeatureUITests: XCTestCase {
         snapshot("v14-07-stardust")
     }
 
-    /// The eraser exposes a size slider (tap the active eraser again).
+    /// The eraser exposes a size slider (the sidebar's size value while the
+    /// eraser is the tool; 1.12: tapping the active eraser again opens its
+    /// brush library instead).
     func testEraserSizeControl() {
         let app = XCUIApplication()
         newSketch(app)
         let eraser = app.buttons["Eraser"].firstMatch
         XCTAssertTrue(eraser.waitForExistence(timeout: 5))
         eraser.tap()
-        eraser.tap()   // second tap opens the size popover
+        let sizeOptions = app.buttons["Size options"].firstMatch
+        XCTAssertTrue(sizeOptions.waitForExistence(timeout: 5))
+        sizeOptions.tap()   // opens the size popover
         let slider = app.sliders.firstMatch
         XCTAssertTrue(slider.waitForExistence(timeout: 5), "eraser size slider should appear")
         slider.adjust(toNormalizedSliderPosition: 0.8)

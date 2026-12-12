@@ -122,6 +122,16 @@ enum LayerCompositor {
         }
     }
 
+    /// Brush eraser: cut `mask`'s alpha out of `base` (destination-out), so
+    /// a soft or textured eraser stroke removes paint in proportion.
+    static func erase(base: UIImage, mask: UIImage, size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size, format: format(scale: 1)).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            base.draw(in: rect)
+            mask.draw(in: rect, blendMode: .destinationOut, alpha: 1)
+        }
+    }
+
     /// Rasterise bare strokes over the full canvas under light traits.
     static func renderStrokes(_ strokes: [PKStroke], size: CGSize, scale: CGFloat = 1) -> UIImage {
         renderInLightMode {
