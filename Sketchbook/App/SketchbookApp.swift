@@ -11,6 +11,7 @@ struct SketchbookApp: App {
         StampContactSheet.writeIfRequested()
         StrokeLabSheet.writeIfRequested()
         AdjustmentContactSheet.writeIfRequested()
+        SmudgeContactSheet.writeIfRequested()
         #endif
     }
 

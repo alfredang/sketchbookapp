@@ -425,6 +425,7 @@ struct EditorView: View {
     @ViewBuilder
     private var trailingTools: some View {
         brushButton
+        smudgeButton
         eraserButton
         shapesButton
         fillButton
@@ -507,19 +508,25 @@ struct EditorView: View {
     /// follows the eraser when the eraser is the active tool.
     private var brushSidebar: some View {
         let erasing = vm.toolMode == .erase
-        let sizeValue = erasing ? Double(vm.eraseWidth) : Double(vm.width)
+        let smudging = vm.toolMode == .smudge
+        let sizeValue = smudging ? Double(vm.smudgeSettings.size)
+            : erasing ? Double(vm.eraseWidth) : Double(vm.width)
+        let sizeBinding: Binding<Double> = smudging
+            ? Binding(get: { Double(vm.smudgeSettings.size) }, set: { vm.smudgeSettings.size = CGFloat($0) })
+            : erasing
+                ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
+                : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) })
+        let smudgeRange = Double(SmudgeSettings.sizeRange.lowerBound)...Double(SmudgeSettings.sizeRange.upperBound)
         return VStack(spacing: 6) {
-            sidebarTitle(erasing ? "Eraser" : "Size", icon: "circle.circle")
-            VerticalSlider(value: erasing
-                                ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
-                                : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) }),
-                           range: erasing ? 4...120 : 1...60,
-                           label: erasing ? "Eraser size" : "Brush size slider",
+            sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle")
+            VerticalSlider(value: sizeBinding,
+                           range: smudging ? smudgeRange : erasing ? 4...120 : 1...60,
+                           label: smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size slider",
                            valueText: "\(Int(sizeValue.rounded())) pt") {
                 let d = min(max(sizeValue, 2), 56)
                 Circle()
-                    .fill(erasing ? Theme.ink.opacity(0.15) : vm.color)
-                    .overlay(Circle().stroke(Theme.ink.opacity(0.35), lineWidth: erasing ? 1.5 : 0))
+                    .fill(erasing || smudging ? Theme.ink.opacity(0.15) : vm.color)
+                    .overlay(Circle().stroke(Theme.ink.opacity(0.35), lineWidth: erasing || smudging ? 1.5 : 0))
                     .frame(width: d, height: d)
             }
             .frame(height: isRegular ? 150 : 104)
@@ -549,18 +556,27 @@ struct EditorView: View {
             .accessibilityLabel("Eyedropper")
             .accessibilityIdentifier("sidebarEyedropper")
 
-            sidebarTitle("Opacity", icon: "circle.lefthalf.filled")
-            VerticalSlider(value: $vm.brushOpacity, range: 0.05...1, label: "Brush opacity",
-                           valueText: "\(Int((vm.brushOpacity * 100).rounded()))%") {
-                ZStack {
-                    CheckerboardBackground()
-                    vm.color.opacity(vm.brushOpacity)
+            // Procreate layout: while smudging, the lower slider is Strength.
+            let lowerValue = smudging ? vm.smudgeSettings.strength : vm.brushOpacity
+            sidebarTitle(smudging ? "Strength" : "Opacity", icon: "circle.lefthalf.filled")
+            VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : $vm.brushOpacity,
+                           range: smudging ? SmudgeSettings.strengthRange : 0.05...1,
+                           label: smudging ? "Smudge strength" : "Brush opacity",
+                           valueText: "\(Int((lowerValue * 100).rounded()))%") {
+                if smudging {
+                    SmudgeStrengthPreview(strength: vm.smudgeSettings.strength, color: vm.color)
+                        .frame(width: 56, height: 28)
+                } else {
+                    ZStack {
+                        CheckerboardBackground()
+                        vm.color.opacity(vm.brushOpacity)
+                    }
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
                 }
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
             }
             .frame(height: isRegular ? 150 : 104)
-            Text("\(Int((vm.brushOpacity * 100).rounded()))%")
+            Text("\(Int((lowerValue * 100).rounded()))%")
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 40, height: 22)
@@ -604,14 +620,18 @@ struct EditorView: View {
     /// pick a preset or open the size options.
     private var sizeMenuButton: some View {
         let erasing = vm.toolMode == .erase
-        let current = erasing ? Double(vm.eraseWidth) : Double(vm.width)
-        let presets: [Double] = erasing ? [4, 8, 16, 24, 40, 60, 90, 120]
-                                        : [1, 2, 3, 5, 8, 12, 16, 24, 32, 45, 60]
+        let smudging = vm.toolMode == .smudge
+        let current = smudging ? Double(vm.smudgeSettings.size)
+            : erasing ? Double(vm.eraseWidth) : Double(vm.width)
+        let presets: [Double] = smudging ? [8, 16, 24, 40, 60, 90, 120, 150]
+            : erasing ? [4, 8, 16, 24, 40, 60, 90, 120]
+            : [1, 2, 3, 5, 8, 12, 16, 24, 32, 45, 60]
         return Menu {
-            Section(erasing ? "Eraser Size" : "Brush Size") {
+            Section(smudging ? "Smudge Size" : erasing ? "Eraser Size" : "Brush Size") {
                 ForEach(presets, id: \.self) { p in
                     Button {
-                        if erasing { vm.eraseWidth = CGFloat(p) } else { vm.width = CGFloat(p) }
+                        if smudging { vm.smudgeSettings.size = CGFloat(p) }
+                        else if erasing { vm.eraseWidth = CGFloat(p) } else { vm.width = CGFloat(p) }
                         Haptics.select()
                     } label: {
                         if abs(p - current) < 0.5 {
@@ -640,8 +660,8 @@ struct EditorView: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .help(erasing ? "Eraser size" : "Brush size")
-        .accessibilityLabel(erasing ? "Eraser size" : "Brush size")
+        .help(smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size")
+        .accessibilityLabel(smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size")
         .accessibilityValue("\(Int(current.rounded())) points")
         .accessibilityIdentifier("sizeMenu")
     }
@@ -681,6 +701,24 @@ struct EditorView: View {
         }
         .help("Brushes")
         .accessibilityLabel("Brushes")
+    }
+
+    // Smudge — tap to select; tap again (when active) for size + strength.
+    private var smudgeButton: some View {
+        Button {
+            if vm.toolMode == .smudge { showWidth = true } else { vm.toolMode = .smudge; Haptics.select() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: ToolMode.smudge.systemImage)
+                if vm.toolMode == .smudge { Image(systemName: "chevron.down").font(.caption2) }
+            }
+            .foregroundStyle(vm.toolMode == .smudge ? .white : Theme.ink)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+            .background(vm.toolMode == .smudge ? Theme.primary : .clear,
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .help("Smudge")
+        .accessibilityLabel("Smudge")
     }
 
     // Eraser — tap to select; tap again (when active) to adjust size.
@@ -899,7 +937,16 @@ struct EditorView: View {
 
     private var widthPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if vm.toolMode == .erase {
+            if vm.toolMode == .smudge {
+                Text("Smudge Size: \(Int(vm.smudgeSettings.size)) pt").font(.subheadline)
+                Slider(value: $vm.smudgeSettings.size, in: SmudgeSettings.sizeRange)
+                    .accessibilityLabel("Smudge size")
+                Text("Strength: \(Int((vm.smudgeSettings.strength * 100).rounded()))%").font(.subheadline)
+                Slider(value: $vm.smudgeSettings.strength, in: SmudgeSettings.strengthRange)
+                    .accessibilityLabel("Smudge strength")
+                Text("Low strength blends in place; high strength pulls the paint along.")
+                    .font(.caption).foregroundStyle(Theme.mutedInk)
+            } else if vm.toolMode == .erase {
                 Text("Eraser Size: \(Int(vm.eraseWidth)) pt").font(.subheadline)
                 HStack(spacing: 12) {
                     Slider(value: $vm.eraseWidth, in: 4...120)
@@ -1152,7 +1199,7 @@ struct EditorView: View {
                         zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                         disp: disp, zf: zf, off: off)
                             .opacity(layer.opacity)
-                    } else if let image = layer.image, !vm.selectionHidesActiveImage {
+                    } else if let image = layer.image, !vm.selectionHidesActiveImage, !vm.smudgeHidesActive {
                         zoomSyncedImage(image, disp: disp, zf: zf, off: off)
                             .offset(textOffset(layer))
                             .opacity(layer.opacity)
@@ -1206,7 +1253,7 @@ struct EditorView: View {
                    strokeProcessor: vm.strokeProcessor,
                    livePipeline: vm.livePipeline,
                    eyedropperEnabled: vm.pencilOnly && !vm.eyedropperArmed
-                       && (vm.toolMode == .draw || vm.toolMode == .erase),
+                       && (vm.toolMode == .draw || vm.toolMode == .erase || vm.toolMode == .smudge),
                    onEyedropper: { state, point in
                        switch state {
                        case .began: vm.eyedropperBegin(at: point)
@@ -1214,7 +1261,8 @@ struct EditorView: View {
                        case .ended: vm.eyedropperEnd()
                        default: vm.eyedropperEnd(commit: false)
                        }
-                   })
+                   },
+                   smudge: vm.smudgeHooks)
             .frame(width: disp.width, height: disp.height)
             .opacity((activeLayer?.isVisible ?? false) && !(activeLayer?.isReference ?? false)
                      ? (activeLayer?.opacity ?? 1) : 0)

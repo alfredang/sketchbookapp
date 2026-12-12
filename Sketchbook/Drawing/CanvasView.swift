@@ -67,7 +67,7 @@ struct CanvasView: UIViewRepresentable {
     /// applied to the strokes a tool-up just finished, with the tool-up time
     /// (Shape Snap measures the end-of-stroke hold from it). Never applied to
     /// undo/lasso changes.
-    var strokeProcessor: (([PKStroke], Date) -> [PKStroke])?
+    var strokeProcessor: (([PKStroke], Date) -> [PKStroke]?)?
     /// Live stroke rendering: the same pipeline run on the raw touch samples
     /// every frame, so the stroke never changes on lift (see LiveStroke.swift).
     /// nil = PencilKit's own live ink and `strokeProcessor` on lift.
@@ -76,6 +76,9 @@ struct CanvasView: UIViewRepresentable {
     var eyedropperEnabled: Bool = false
     /// Eyedropper callback: gesture state + location in DRAWING coordinates.
     var onEyedropper: ((UIGestureRecognizer.State, CGPoint) -> Void)?
+    /// Smudge tool active: PencilKit's drawing gesture is off and one touch
+    /// (Pencil, or a finger when fingers draw) drags the layer's pixels.
+    var smudge: SmudgeHooks? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -137,6 +140,12 @@ struct CanvasView: UIViewRepresentable {
         canvas.addGestureRecognizer(hold)
         context.coordinator.eyedropperRecognizer = hold
 
+        // Smudge tool (enabled only while it is the active tool).
+        let smudge = SmudgeRecognizer(target: nil, action: nil)
+        smudge.delegate = context.coordinator
+        context.coordinator.installSmudge(smudge)
+        canvas.addGestureRecognizer(smudge)
+
         canvas.drawing = drawing
         context.coordinator.lastPushedUp = drawing
         canvas.backgroundColor = .clear
@@ -180,10 +189,13 @@ struct CanvasView: UIViewRepresentable {
         applyConfig(canvas)
         coord.eyedropperRecognizer?.isEnabled = eyedropperEnabled
         coord.doubleTapRecognizer?.isEnabled = pencilOnly
-        coord.capture?.allowedTouchTypes = pencilOnly
+        let touchTypes = pencilOnly
             ? [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
             : [NSNumber(value: UITouch.TouchType.pencil.rawValue),
                NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        coord.capture?.allowedTouchTypes = touchTypes
+        coord.smudgeRecognizer?.allowedTouchTypes = touchTypes
+        coord.smudgeRecognizer?.isEnabled = smudge != nil && !isLocked
         // Fit the fixed-size drawing canvas into the on-screen frame using
         // PencilKit's own zoom (NOT a SwiftUI .scaleEffect, which breaks Pencil
         // touch handling). Drawing stays in canvasSize coordinates.
@@ -203,7 +215,7 @@ struct CanvasView: UIViewRepresentable {
     /// Live rendering applies to inking tools without the ruler (PencilKit
     /// snaps ruler strokes itself, which raw samples can't reproduce).
     var usesLivePipeline: Bool {
-        livePipeline != nil && !isRulerActive && tool is PKInkingTool
+        livePipeline != nil && !isRulerActive && tool is PKInkingTool && smudge == nil
     }
 
     private func applyConfig(_ canvas: PKCanvasView) {
@@ -217,6 +229,8 @@ struct CanvasView: UIViewRepresentable {
         canvas.isRulerActive = isRulerActive
         canvas.drawingPolicy = pencilOnly ? .pencilOnly : .anyInput
         canvas.isUserInteractionEnabled = !isLocked
+        // Smudge drags pixels itself; PencilKit must not lay ink meanwhile.
+        canvas.drawingGestureRecognizer.isEnabled = smudge == nil
         // In Dark Mode PencilKit inverts ink colors (black ink → white), making
         // black strokes invisible on the white canvas. Pin the canvas to light
         // so ink renders in the authored color.
@@ -260,6 +274,11 @@ struct CanvasView: UIViewRepresentable {
         /// When the tool last lifted (Shape Snap hold detection).
         var toolUpDate = Date()
         weak var eyedropperRecognizer: UILongPressGestureRecognizer?
+
+        // MARK: Smudge state
+        weak var smudgeRecognizer: SmudgeRecognizer?
+        private var smudgeSession: SmudgeSession?
+        private var smudgeView: SmudgeDisplayView?
 
         // MARK: Live stroke state
         weak var capture: StrokeCaptureRecognizer?
@@ -336,6 +355,64 @@ struct CanvasView: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
+        // MARK: Smudge
+
+        func installSmudge(_ recognizer: SmudgeRecognizer) {
+            smudgeRecognizer = recognizer
+            recognizer.isEnabled = parent.smudge != nil
+            recognizer.onBegin = { [weak self] s in self?.smudgeBegan(s) ?? false }
+            recognizer.onMove = { [weak self] samples in self?.smudgeMoved(samples) }
+            recognizer.onEnd = { [weak self] cancelled in self?.smudgeEnded(cancelled: cancelled) }
+        }
+
+        private func drawingPoint(_ p: CGPoint, in canvas: PKCanvasView) -> CGPoint {
+            let z = max(canvas.zoomScale, 0.0001)
+            return CGPoint(x: p.x / z, y: p.y / z)
+        }
+
+        private func smudgeBegan(_ s: SmudgeRecognizer.Sample) -> Bool {
+            guard smudgeSession == nil, let canvas, let hooks = parent.smudge,
+                  let session = hooks.begin() else { return false }
+            // Like a drawing tool: a resting palm must not pan meanwhile.
+            scrollReEnableWork?.cancel()
+            canvas.isScrollEnabled = false
+            let view = SmudgeDisplayView(session: session, canvasSize: parent.canvasSize)
+            view.setZoom(canvas.zoomScale)
+            canvas.addSubview(view)
+            smudgeView?.removeFromSuperview()
+            smudgeView = view
+            smudgeSession = session
+            session.begin(at: drawingPoint(s.location, in: canvas), pressure: s.pressure)
+            return true
+        }
+
+        private func smudgeMoved(_ samples: [SmudgeRecognizer.Sample]) {
+            guard let canvas, let session = smudgeSession else { return }
+            for s in samples { session.move(to: drawingPoint(s.location, in: canvas), pressure: s.pressure) }
+            if canvas.subviews.last !== smudgeView, let v = smudgeView { canvas.bringSubviewToFront(v) }
+            smudgeView?.refresh()
+        }
+
+        private func smudgeEnded(cancelled: Bool) {
+            guard let session = smudgeSession else { return }
+            smudgeSession = nil
+            let hooks = parent.smudge
+            if !cancelled, session.changed { hooks?.commit(session) }
+            // The layer's own image comes back on the next turn, in the same
+            // frame the display goes (both on screen at once would draw
+            // translucent paint twice for a frame).
+            let view = smudgeView
+            DispatchQueue.main.async { [weak self] in
+                hooks?.finish()
+                view?.removeFromSuperview()
+                if self?.smudgeView === view { self?.smudgeView = nil }
+            }
+            scrollReEnableWork?.cancel()
+            let work = DispatchWorkItem { [weak canvas] in canvas?.isScrollEnabled = true }
+            scrollReEnableWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + (cancelled ? 0 : 0.6), execute: work)
+        }
+
         // MARK: Apple Pencil double-tap / squeeze → toggle eraser
 
         func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
@@ -376,9 +453,11 @@ struct CanvasView: UIViewRepresentable {
             let fitChanged = abs(fit - lastFit) > 0.0001
 
             // Pinch-to-zoom is handled by PencilKit's own scroll-view zoom
-            // (1×–5× of the fit scale). `fit` is the zoomed-out baseline.
+            // (from the fit scale up to 5× of it, and at least 3 screen points
+            // per canvas pixel so large canvases still zoom in for detail).
+            // `fit` is the zoomed-out baseline.
             canvas.minimumZoomScale = fit
-            canvas.maximumZoomScale = fit * 5
+            canvas.maximumZoomScale = max(fit * 5, 3)
             lastFit = fit
 
             if !didInitialZoom || (fitChanged && wasAtFit) || canvas.zoomScale < fit {
@@ -408,7 +487,10 @@ struct CanvasView: UIViewRepresentable {
             DispatchQueue.main.async { change?(zoom, offset) }
         }
 
-        func scrollViewDidZoom(_ scrollView: UIScrollView) { reportViewport(scrollView) }
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            smudgeView?.setZoom(scrollView.zoomScale)
+            reportViewport(scrollView)
+        }
         func scrollViewDidScroll(_ scrollView: UIScrollView) { reportViewport(scrollView) }
 
         // MARK: Pull past the edge → flip / create page
@@ -505,12 +587,19 @@ struct CanvasView: UIViewRepresentable {
                     queueFinishedCapture()
                     var result: [PKStroke] = []
                     var usedLive = false
+                    // Strokes drawn directly are left exactly as PencilKit
+                    // drew them: the canvas is only written back when a
+                    // stroke was really replaced, so lifting the Pencil
+                    // never re-renders (or alters) the line.
+                    var modified = false
                     for stroke in added {
                         if let i = finished.firstIndex(where: { $0.matches(stroke) }) {
                             // Commit exactly what the overlay showed, for the
                             // stroke it was drawn for.
                             let entry = finished.remove(at: i)
                             if !entry.output.replacesLine { result.append(revealed(stroke)) }
+                            if entry.output.replacesLine || !entry.output.strokes.isEmpty
+                                || stroke.hasHiddenInk { modified = true }
                             result += entry.output.strokes
                             if let view = entry.view { retiring.append(view) }
                             usedLive = true
@@ -525,17 +614,28 @@ struct CanvasView: UIViewRepresentable {
                                 abortLiveStroke()
                             }
                             let plain = revealed(stroke)
-                            result += parent.strokeProcessor?([plain], toolUpDate) ?? [plain]
+                            if stroke.hasHiddenInk { modified = true }
+                            if let processed = parent.strokeProcessor?([plain], toolUpDate) {
+                                result += processed
+                                modified = true
+                            } else {
+                                result.append(plain)
+                            }
                         } else {
+                            if stroke.hasHiddenInk { modified = true }
                             result.append(revealed(stroke))
                         }
                     }
-                    newDrawing.strokes.removeLast(added.count)
-                    newDrawing.strokes.append(contentsOf: result)
-                    changed = true
-                    if usedLive {
+                    if modified {
+                        newDrawing.strokes.removeLast(added.count)
+                        newDrawing.strokes.append(contentsOf: result)
+                        changed = true
+                    }
+                    if usedLive && modified {
                         awaitingRender = true
                         scheduleOverlayClear(after: 0.4)
+                    } else if usedLive {
+                        scheduleOverlayClear(after: 0.05)
                     }
                 }
             } else if !isDrawing, capture?.isTracking != true, Date().timeIntervalSince(toolUpDate) > 1.5 {
@@ -681,7 +781,10 @@ struct CanvasView: UIViewRepresentable {
             if held != lastHoldReached { lastHoldReached = held; liveDirty = true }
             guard liveDirty else { return }
             liveDirty = false
-            let out = pipeline.build(capture.samples + capture.predicted, now, capture.startDate, false)
+            // Real samples only: predicted touches ran ahead of the nib and
+            // were dropped on lift, so the stroke's end jumped back (and its
+            // smoothed, tapered tail re-formed) when the Pencil lifted.
+            let out = pipeline.build(capture.samples, now, capture.startDate, false)
             render(out, in: canvas)
         }
 

@@ -16,4 +16,9 @@ enum Haptics {
         guard enabled else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
+
+    static func warning() {
+        guard enabled else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
 }

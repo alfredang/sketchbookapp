@@ -236,14 +236,14 @@ struct ColorPanel: View {
         }
     }
 
-    // MARK: - Disc: hue ring + saturation/brightness square
+    // MARK: - Disc: hue ring + saturation/brightness disc (Procreate-style)
 
     private var discMode: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, 300)
             let ring: CGFloat = 26
             let r = side / 2
-            let inner = (r - ring - 10) * sqrt(2)
+            let inner = (r - ring - 12) * 2
             ZStack {
                 Circle()
                     .strokeBorder(AngularGradient(colors: hueStops, center: .center), lineWidth: ring)
@@ -263,13 +263,55 @@ struct ColorPanel: View {
                     .position(x: r + (r - ring / 2) * cos(hsba.h * 2 * .pi),
                               y: r + (r - ring / 2) * sin(hsba.h * 2 * .pi))
                     .allowsHitTesting(false)
-                sbSquare(width: inner, height: inner)
+                sbDisc(diameter: inner)
                     .position(x: r, y: r)
             }
             .frame(width: side, height: side)
             .frame(maxWidth: .infinity)
         }
         .frame(height: 300)
+    }
+
+    /// Saturation × brightness on a disc: the SB square stretched onto a circle
+    /// (`DiscMapping`), so white sits upper-left, the pure hue upper-right and black
+    /// along the bottom, and every SB value (corners included) stays reachable.
+    private func sbDisc(diameter d: CGFloat) -> some View {
+        let rad = d / 2
+        let p = DiscMapping.point(s: hsba.s, b: hsba.b)
+        return ZStack {
+            Color(hue: hsba.h, saturation: 1, brightness: 1)
+            Image(uiImage: DiscMapping.whiteMask).resizable().interpolation(.high)
+            Image(uiImage: DiscMapping.blackMask).resizable().interpolation(.high)
+        }
+        .frame(width: d, height: d)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(.black.opacity(0.25), lineWidth: 1))
+        .overlay(
+            Circle().stroke(.white, lineWidth: 4)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(hsba.color.opacity(1)))
+                .overlay(Circle().stroke(.black.opacity(0.3), lineWidth: 1).padding(-2))
+                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                .position(x: rad + p.x * rad, y: rad + p.y * rad)
+                .allowsHitTesting(false)
+        )
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            let sb = DiscMapping.sb(u: (v.location.x - rad) / rad, v: (v.location.y - rad) / rad)
+            var c = hsba
+            c.s = sb.s
+            c.b = sb.b
+            push(c)
+        })
+        .accessibilityElement()
+        .accessibilityLabel("Saturation and brightness")
+        .accessibilityValue("Saturation \(Int(hsba.s * 100)) percent, brightness \(Int(hsba.b * 100)) percent")
+        .accessibilityIdentifier("saturationBrightnessField")
+        .accessibilityAdjustableAction { dir in
+            var c = hsba
+            c.b = min(1, max(0, c.b + (dir == .increment ? 0.05 : -0.05)))
+            push(c)
+        }
     }
 
     private var hueStops: [Color] {
@@ -542,6 +584,61 @@ struct ColorPanel: View {
 
 private extension HSBA {
     func withAlpha(_ a: Double) -> HSBA { var c = self; c.a = a; return c }
+}
+
+/// Maps the saturation × brightness square onto the unit disc (elliptical grid
+/// mapping) and back. Square x = saturation (left → right), y = 1 − brightness
+/// (top → bottom); disc coordinates are in −1…1 with y pointing down.
+enum DiscMapping {
+    /// Disc point (−1…1, y down) for a saturation/brightness pair.
+    static func point(s: Double, b: Double) -> CGPoint {
+        let x = s * 2 - 1, y = (1 - b) * 2 - 1
+        return CGPoint(x: x * sqrt(max(0, 1 - y * y / 2)), y: y * sqrt(max(0, 1 - x * x / 2)))
+    }
+
+    /// Saturation/brightness for a disc point; points outside are pulled onto the rim.
+    static func sb(u: CGFloat, v: CGFloat) -> (s: Double, b: Double) {
+        var u = Double(u), v = Double(v)
+        let len = hypot(u, v)
+        if len > 1 { u /= len; v /= len }
+        let (x, y) = square(u, v)
+        return (min(max((x + 1) / 2, 0), 1), 1 - min(max((y + 1) / 2, 0), 1))
+    }
+
+    private static func square(_ u: Double, _ v: Double) -> (Double, Double) {
+        let r2 = 2 * 2.0.squareRoot()
+        let uu = u * u, vv = v * v
+        let x = 0.5 * sqrt(max(0, 2 + uu - vv + r2 * u)) - 0.5 * sqrt(max(0, 2 + uu - vv - r2 * u))
+        let y = 0.5 * sqrt(max(0, 2 - uu + vv + r2 * v)) - 0.5 * sqrt(max(0, 2 - uu + vv - r2 * v))
+        return (x, y)
+    }
+
+    // HSB at a fixed hue is hue·(b·s) + white·(b·(1−s)) + black·(1−b), i.e. the hue
+    // fill, then white at alpha 1−s, then black at alpha 1−b (the same stack as the
+    // Classic square). Both alpha maps are hue-independent, so they're built once.
+    static let whiteMask = mask { s, _ in (1, 1 - s) }
+    static let blackMask = mask { _, b in (0, 1 - b) }
+
+    private static func mask(_ f: (Double, Double) -> (white: Double, alpha: Double)) -> UIImage {
+        let n = 256
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        for j in 0..<n {
+            for i in 0..<n {
+                let u = (Double(i) + 0.5) / Double(n) * 2 - 1
+                let v = (Double(j) + 0.5) / Double(n) * 2 - 1
+                let sb = sb(u: CGFloat(u), v: CGFloat(v))
+                let (w, a) = f(sb.s, sb.b)
+                let k = (j * n + i) * 4
+                let pa = UInt8((a * 255).rounded())
+                let pc = UInt8((w * a * 255).rounded())   // premultiplied
+                px[k] = pc; px[k + 1] = pc; px[k + 2] = pc; px[k + 3] = pa
+            }
+        }
+        let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return UIImage(cgImage: ctx.makeImage()!)
+    }
 }
 
 /// Horizontal slider over a gradient track (hue / opacity / brightness).

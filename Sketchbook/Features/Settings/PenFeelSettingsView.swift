@@ -18,7 +18,7 @@ struct PenFeelSettingsView: View {
             } header: {
                 Text("Pressure Curve")
             } footer: {
-                Text("Drag the curve to change how Apple Pencil pressure maps to the brush. Tap the curve to add a point (up to \(PenFeel.maxHandles)), tap a point to remove it. Raise the curve for a lighter touch, lower it for a heavier one.")
+                Text("Drag the curve to change how Apple Pencil pressure maps to the brush. Tap the curve to add a point (up to \(PenFeel.maxHandles)), tap a point to remove it. Raise the curve for a lighter touch, lower it for a heavier one. Applies to effect brushes such as glow, strands and sparkle trails; plain brushes use Apple Pencil's own pressure and tilt.")
             }
 
             Section {
@@ -34,7 +34,7 @@ struct PenFeelSettingsView: View {
             } header: {
                 Text("Smoothing")
             } footer: {
-                Text("Applies to every brush on top of its own StreamLine. Pencil, crayon and watercolor inks keep Apple's own Pencil response.")
+                Text("Applies to effect brushes on top of their own StreamLine. Plain brushes draw directly with Apple Pencil and keep every stroke exactly as you draw it.")
             }
 
             Section {

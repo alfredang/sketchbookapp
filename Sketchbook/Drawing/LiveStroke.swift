@@ -212,8 +212,6 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
     /// Called on every new sample (and once when the touch ends / cancels).
     var onUpdate: (() -> Void)?
     private(set) var samples: [StrokeSample] = []
-    /// Predicted samples ahead of the last real one (Pencil only, preview).
-    private(set) var predicted: [StrokeSample] = []
     private(set) var isTracking = false
     private(set) var wasCancelled = false
     /// Touch-clock time the tool lifted.
@@ -235,7 +233,6 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
         guard tracked == nil, let touch = touches.first else { return }
         tracked = touch
         samples = []
-        predicted = []
         wasCancelled = false
         endTime = nil
         isTracking = true
@@ -251,7 +248,6 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = tracked, touches.contains(touch) else { return }
         append(touch, event: event)
-        predicted = []
         endTime = touch.timestamp
         finish()
     }
@@ -259,7 +255,6 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = tracked, touches.contains(touch) else { return }
         wasCancelled = true
-        predicted = []
         endTime = touch.timestamp
         finish()
     }
@@ -298,7 +293,6 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
             samples.append(s)
         }
         if samples.isEmpty { samples.append(sample(touch)) }
-        predicted = touch.type == .pencil ? (event.predictedTouches(for: touch) ?? []).map(sample) : []
         onUpdate?()
     }
 }

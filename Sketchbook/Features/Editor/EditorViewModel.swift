@@ -2,12 +2,13 @@ import SwiftUI
 import PencilKit
 
 enum ToolMode: String, CaseIterable, Identifiable {
-    case draw, erase, fill, lasso, shape
+    case draw, smudge, erase, fill, lasso, shape
     var id: String { rawValue }
     var title: String { self == .lasso ? "Select" : rawValue.capitalized }
     var systemImage: String {
         switch self {
         case .draw: return "paintbrush.pointed"
+        case .smudge: return "hand.point.up.left"
         case .erase: return "eraser"
         case .fill: return "drop.fill"
         case .lasso: return "lasso"
@@ -30,6 +31,13 @@ final class EditorViewModel: ObservableObject {
     @Published var color: Color = .black { didSet { syncPendingShapeStyle() } }
     @Published var width: CGFloat = EditorViewModel.defaultBrushSize { didSet { syncPendingShapeStyle() } }
     @Published var eraseWidth: CGFloat = 24
+    /// Smudge tool size + strength (persisted).
+    @Published var smudgeSettings = SmudgeSettings.load() { didSet { smudgeSettings.save() } }
+    /// A smudge session is showing the active layer: the editor hides the
+    /// layer's own raster image and strokes meanwhile.
+    @Published var smudgeHidesActive = false
+    /// The last smudge result, so the next touch down skips the PNG decode.
+    var smudgeBase: (layerID: UUID, data: Data, image: CGImage)?
     /// Brush opacity (left sidebar), multiplied into the ink colour's alpha.
     @Published var brushOpacity: Double = 1
     @Published var toolMode: ToolMode = .draw {
@@ -308,7 +316,7 @@ final class EditorViewModel: ObservableObject {
             return brush.tool(color: inkColor, width: width, settings: brushSettings)
         case .erase:
             return PKEraserTool(.bitmap, width: eraseWidth)
-        case .fill, .shape, .lasso:
+        case .fill, .shape, .lasso, .smudge:
             // Fill and shape use overlay gestures, not a PencilKit tool; the
             // canvas is locked in these modes, so keep a harmless pen.
             return brush.tool(color: UIColor(color), width: width)
@@ -323,19 +331,20 @@ final class EditorViewModel: ObservableObject {
         return c.withAlphaComponent(a * CGFloat(brushOpacity))
     }
 
-    /// Post-processing for strokes the brush just laid down (glow, bristles,
-    /// sparkle trails …). nil for plain ink brushes and non-draw tools, so
-    /// lasso duplicates / eraser edits are never re-processed.
-    /// Pipeline per finished stroke: Shape Snap (when the tool rested at the
-    /// end) or StreamLine + brush dynamics (pressure, speed, jitter, taper),
-    /// then the brush's effects. Runs once
-    /// on tool-up, so the whole result is one undo step.
-    var strokeProcessor: (([PKStroke], Date) -> [PKStroke])? {
+    /// Post-processing for a stroke drawn without the live path (ruler, or
+    /// a live commit that was missed). nil when the stroke is kept exactly as
+    /// PencilKit drew it: plain brushes draw directly with Apple Pencil, like
+    /// Procreate's one-engine strokes, so lifting the Pencil never changes
+    /// them (1.11). The closure returns nil when it changed nothing.
+    /// Effect brushes: Shape Snap (tool rested at the end) or StreamLine +
+    /// brush dynamics, then the brush's effects, as one undo step.
+    var strokeProcessor: (([PKStroke], Date) -> [PKStroke]?)? {
         guard toolMode == .draw, !brush.isStamp else { return nil }
         let effects = brush.effects
         let settings = brushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
+        if brush.drawsDirect && !snapOn { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
             var snapped: ShapeRecognizer.Kind?
@@ -345,15 +354,10 @@ final class EditorViewModel: ObservableObject {
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
                     out.append(shape)
                     snapped = kind
-                } else if stroke.ink.keepsNativePoints {
-                    // Pencil / crayon / watercolor: PencilKit stores hidden
-                    // per-point texture state that `PKStrokePoint(...)` cannot
-                    // recreate, so any rebuilt copy renders ~30% thinner and
-                    // fainter (the "6B goes thin on lift" bug). Keep it as drawn;
-                    // the ink's own pressure, tilt and grain are its dynamics.
-                    #if DEBUG
-                    StrokeDiagnostics.dump([("original", stroke)])
-                    #endif
+                } else if effects.isEmpty || stroke.ink.keepsNativePoints {
+                    // Drawn directly: keep PencilKit's stroke as it is (its
+                    // own pressure, tilt and grain are the dynamics). Never
+                    // rebuild pencil / crayon / watercolor points.
                     out.append(stroke)
                 } else {
                     // StreamLine, then pressure / speed / jitter / taper.
@@ -365,21 +369,25 @@ final class EditorViewModel: ObservableObject {
                     out.append(processed)
                 }
             }
-            if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             if let kind = snapped {
                 Task { @MainActor in
                     Haptics.select()
                     self?.showToast("Shape Snap: \(kind.title)")
                 }
             }
+            if snapped == nil && effects.isEmpty { return nil }
+            if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             return out
         }
     }
 
-    /// Live stroke rendering (1.10): the stroke pipeline run on the raw
-    /// touch samples every frame, so the line you see while drawing is the
-    /// line you get on lift. nil for stamps, non-draw tools, and pencil /
-    /// crayon / watercolor ink with nothing to add (PencilKit draws those).
+    /// Live stroke rendering for the strokes the app draws itself: brush
+    /// effects (glow, strands, sparkle trails …) and the Shape Snap preview.
+    /// The pipeline runs on the raw touch samples every frame, so the line
+    /// you see while drawing is the line you get on lift. Plain brushes draw
+    /// directly with PencilKit (Apple Pencil pressure and tilt, nothing
+    /// replaced on lift): nil, or with Shape Snap on a pipeline that only
+    /// adds the snapped shape. nil for stamps and non-draw tools.
     var livePipeline: LiveStrokePipeline? {
         guard toolMode == .draw, !brush.isStamp, let tool = currentTool as? PKInkingTool else { return nil }
         let effects = brush.effects
@@ -388,11 +396,14 @@ final class EditorViewModel: ObservableObject {
         let snapOn = shapeSnapEnabled
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
+        let direct = brush.drawsDirect
         let replacing = effects.contains(where: \.replacesLine)
-        if native && effects.isEmpty && !snapOn { return nil }
+        if direct && !snapOn { return nil }
         let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
 
-        return LiveStrokePipeline(hidesInk: !native || replacing) { [weak self] samples, now, date, final in
+        // PencilKit's ink stays visible unless the app redraws the whole line.
+        let hides = !direct && (!native || replacing)
+        return LiveStrokePipeline(hidesInk: hides) { [weak self] samples, now, date, final in
             let raw = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
                                                feel: PenFeelStore.current)
             let seed = StrokeRandom.seed(for: samples.first?.location ?? .zero)
@@ -409,6 +420,10 @@ final class EditorViewModel: ObservableObject {
                     let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
                 }
+                if direct {
+                    // PencilKit draws the stroke; nothing to add or replace.
+                    return LiveStrokeOutput(strokes: [], replacesLine: false, snapped: nil)
+                }
                 if native {
                     // PencilKit draws the textured line itself; the overlay
                     // adds the effect's extras (or replaces the line).
@@ -423,7 +438,7 @@ final class EditorViewModel: ObservableObject {
                 #if DEBUG
                 if final { StrokeDiagnostics.dump([("raw", raw), ("smoothed", smoothed), ("processed", processed)]) }
                 #endif
-                let out = effects.isEmpty ? [processed] : StrokeEffects.apply(effects, to: [processed])
+                let out = StrokeEffects.apply(effects, to: [processed])
                 return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
             }
         }
@@ -743,7 +758,19 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Layers
 
+    /// Whether the page can take another layer (the sketch's Maximum Layers).
+    var canAddLayer: Bool { document.layers.count < document.layerLimit }
+
+    /// False, with a toast, when the page is at its layer limit.
+    func ensureLayerRoom() -> Bool {
+        guard !canAddLayer else { return true }
+        showToast("Layer limit reached (\(document.layerLimit)). Merge or delete a layer first.")
+        Haptics.warning()
+        return false
+    }
+
     func addLayer() {
+        guard ensureLayerRoom() else { return }
         snapshot()
         let layer = Layer(name: "Layer \(document.layers.count + 1)")
         document.layers.append(layer)
@@ -755,7 +782,7 @@ final class EditorViewModel: ObservableObject {
     /// Copy a layer (strokes, raster, text, flags) directly above itself and
     /// select the copy. One undo step.
     func duplicateLayer(at index: Int) {
-        guard document.layers.indices.contains(index) else { return }
+        guard document.layers.indices.contains(index), ensureLayerRoom() else { return }
         commitSelection()
         snapshot()
         var copy = document.layers[index]
@@ -961,7 +988,7 @@ final class EditorViewModel: ObservableObject {
     /// fit within the canvas and centred. Unlike a tracing reference it is part
     /// of the artwork and included in exports. One undo step.
     func insertImage(_ image: UIImage) {
-        guard image.size.width > 0, image.size.height > 0 else { return }
+        guard image.size.width > 0, image.size.height > 0, ensureLayerRoom() else { return }
         snapshot()
         let size = document.canvasSize
         let ratio = min(size.width * 0.85 / image.size.width,
@@ -1060,6 +1087,7 @@ final class EditorViewModel: ObservableObject {
     // MARK: - Reference image (upload + overlay for tracing)
 
     func importReference(_ image: UIImage) {
+        guard ensureLayerRoom() else { return }
         snapshot()
         let layer = Layer(name: "Reference",
                           opacity: referenceOpacity,

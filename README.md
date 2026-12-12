@@ -25,14 +25,15 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 📄 **Multi-page sketchbooks** | Many pages per sketchbook — pull firmly past the top/bottom edge to flip (past the last page creates a new one), add before/after, clear or delete |
 | 🗒️ **Pages sidebar** | iPad: every page as a live thumbnail — tap to jump, drag to reorder, trash to delete |
 | 🔷 **Vector shapes** | Rectangle, circle, triangle, line, diamond, star, pentagon, hexagon, arrow & heart — drag out, rotate/resize/flip with handles, optional solid fill |
-| 📐 **Canvas presets** | Square, Standard, Wide, A4 & Letter sizes with portrait/landscape and selectable paper colors |
+| 📐 **Canvas sizes** | Procreate-style New Sketch sizes: Screen Size, print sizes at 300 DPI (A5–A3, Letter, Legal, Tabloid, photo, comic page), social (Instagram, Story, YouTube thumbnail, Pinterest), video (HD to 4K Cinema) and large canvases up to 5000 × 5000 px. **Custom Size** in px, in, cm or mm at any DPI, kept under My Sizes; portrait/landscape and paper colours |
 | 🔍 **Pinch to zoom** | Two-finger pinch (1×–5×) — **all layers zoom & pan together**; double-tap to reset |
 | 🤌 **Quick gestures** | Two-finger tap = undo, three-finger tap = redo (Procreate-style) |
 | 📱 **iPad side panel** | Collapsible, tabbed inspector (Brushes / Shapes / Adjustments / Color / Layers) — pickers open here, never over the canvas |
 | 📏 **Size & opacity** | Labelled Size / Opacity sidebar on the canvas edge with a live size and opacity preview and an Eyedropper button; iPad top bar has a brush size menu with presets |
-| 🎨 **Colour panel** | Disc, Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
+| 🎨 **Colour panel** | Procreate-style **Disc** (hue ring around a round saturation / brightness disc), Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
 | 🧽 **Eraser** | Bitmap eraser with adjustable size + live preview |
+| 👆 **Smudge** | Drag paint around like a wet finger, with adjustable size and strength (soft blend to full pull); one undo step per stroke |
 | 🪢 **Selection & Transform** | Freehand / Rectangle / Ellipse selection with Invert; move, scale, rotate; Freeform / Uniform / Distort, flip, rotate 45° |
 | ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits. Top-bar Undo on iPad, two-finger tap (or one-finger double-tap when finger drawing is off) to undo, three-finger tap to redo, and Apple Pencil double-tap to undo (or switch to the eraser) |
 | 🎚️ **Adjustments** | Live preview (hold to compare): HSB, Colour Balance, Curves, Gradient Map, Gradient Fill, Gaussian / Motion / Perspective Blur, Noise (Grain / Clouds / Billows / Ridges), Sharpen, Bloom, Glitch, Halftone, Chromatic Aberration, Liquify (Twirl / Pinch / Expand / Crystals / Vortex), Clone — each with a one-line description |

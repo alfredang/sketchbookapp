@@ -28,8 +28,21 @@ struct SketchDocument: Identifiable, Codable, Equatable {
     var thumbnailData: Data?
     /// Starred / favorite sketch.
     var isFavorite: Bool = false
+    /// Print resolution: exports carry it, so the image prints at the size
+    /// it was made for (1.11; older sketches are 300).
+    var dpi: Double = 300
+    /// The most layers a page may have (1.11, Custom Size). nil = the most this
+    /// device can hold at the canvas size.
+    var maxLayers: Int?
 
     var canvasSize: CGSize { CGSize(width: canvasWidth, height: canvasHeight) }
+
+    /// The layer cap for each page: the chosen maximum, never more than this
+    /// device can hold at the canvas size.
+    var layerLimit: Int {
+        let device = CanvasLimits.maxLayers(for: canvasSize)
+        return min(maxLayers ?? device, device)
+    }
 
     var thumbnail: UIImage? {
         guard let thumbnailData else { return nil }
@@ -61,6 +74,8 @@ struct SketchDocument: Identifiable, Codable, Equatable {
          template: TemplateKind = .blank,
          size: CGSize = SketchDocument.defaultSize,
          backgroundHex: String = "#FFFFFF",
+         dpi: Double = 300,
+         maxLayers: Int? = nil,
          createdAt: Date = Date(),
          modifiedAt: Date = Date()) {
         self.id = id
@@ -71,6 +86,8 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         self.canvasWidth = size.width
         self.canvasHeight = size.height
         self.backgroundHex = backgroundHex
+        self.dpi = dpi
+        self.maxLayers = maxLayers
         self.pages = [Page()]
         self.currentPageIndex = 0
         self.thumbnailData = nil
@@ -82,7 +99,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, createdAt, modifiedAt, template, canvasWidth, canvasHeight
-        case backgroundHex, pages, currentPageIndex, thumbnailData, isFavorite
+        case backgroundHex, pages, currentPageIndex, thumbnailData, isFavorite, dpi, maxLayers
         case layers, activeLayerIndex   // legacy keys (decode only)
     }
 
@@ -98,6 +115,8 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         backgroundHex = try c.decode(String.self, forKey: .backgroundHex)
         thumbnailData = try c.decodeIfPresent(Data.self, forKey: .thumbnailData)
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        dpi = try c.decodeIfPresent(Double.self, forKey: .dpi) ?? 300
+        maxLayers = try c.decodeIfPresent(Int.self, forKey: .maxLayers)
 
         if let decodedPages = try c.decodeIfPresent([Page].self, forKey: .pages), !decodedPages.isEmpty {
             pages = decodedPages
@@ -126,66 +145,8 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         try c.encode(currentPageIndex, forKey: .currentPageIndex)
         try c.encodeIfPresent(thumbnailData, forKey: .thumbnailData)
         try c.encode(isFavorite, forKey: .isFavorite)
-    }
-}
-
-/// Canvas size / aspect-ratio presets offered when creating a new sketch.
-/// Each preset stores its **portrait** pixel dimensions; the New Sketch sheet
-/// flips width/height when Landscape is chosen.
-enum CanvasPreset: String, CaseIterable, Identifiable {
-    case square
-    case standard    // 3:4
-    case wide        // 9:16
-    case a4          // ISO A4 print
-    case letter      // US Letter print
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .square: return "Square"
-        case .standard: return "Standard"
-        case .wide: return "Wide"
-        case .a4: return "A4"
-        case .letter: return "Letter"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .square: return "1:1"
-        case .standard: return "3:4"
-        case .wide: return "9:16"
-        case .a4: return "ISO A4"
-        case .letter: return "US Letter"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .square: return "square"
-        case .standard: return "rectangle.portrait"
-        case .wide: return "rectangle.portrait"
-        case .a4: return "doc"
-        case .letter: return "doc.plaintext"
-        }
-    }
-
-    /// Portrait pixel size for the preset.
-    var portraitSize: CGSize {
-        switch self {
-        case .square: return CGSize(width: 2048, height: 2048)
-        case .standard: return CGSize(width: 1536, height: 2048)
-        case .wide: return CGSize(width: 1170, height: 2080)
-        case .a4: return CGSize(width: 1654, height: 2339)
-        case .letter: return CGSize(width: 1700, height: 2200)
-        }
-    }
-
-    func size(landscape: Bool) -> CGSize {
-        let s = portraitSize
-        guard landscape, self != .square else { return s }
-        return CGSize(width: s.height, height: s.width)
+        try c.encode(dpi, forKey: .dpi)
+        try c.encodeIfPresent(maxLayers, forKey: .maxLayers)
     }
 }
 

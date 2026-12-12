@@ -10,6 +10,10 @@ struct BrushSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings = BrushSettings()
 
+    /// Effect brushes on pen / marker ink, whose strokes the app draws
+    /// itself; plain brushes and textured inks draw directly with PencilKit.
+    private var appDrawn: Bool { !brush.isStamp && !brush.drawsDirect && !brush.keepsNativePoints }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -24,14 +28,14 @@ struct BrushSettingsView: View {
                 }
                 Section("Stroke") {
                     sliderRow("Opacity", value: $settings.opacity, range: 0.05...1)
-                    if !brush.isStamp && !brush.keepsNativePoints {
+                    if appDrawn {
                         sliderRow("Stroke Smoothing", value: $settings.smoothing, range: 0...1)
                         sliderRow("Taper", value: $settings.taper, range: 0...1)
                     }
                 }
-                if brush.keepsNativePoints {
+                if !brush.isStamp && !appDrawn {
                     Section {} footer: {
-                        Text("This brush uses Apple Pencil's own pressure, tilt and grain, and keeps every stroke exactly as you draw it.")
+                        Text("This brush draws directly with Apple Pencil: pressing harder makes it bigger and darker, tilting shades with the side of a pencil, and every stroke stays exactly as you draw it.")
                     }
                 } else if !brush.isStamp {
                     Section {
@@ -67,7 +71,8 @@ struct BrushSettingsView: View {
                 } footer: {
                     Text(brush.isStamp
                          ? "Settings apply to this brush only and are kept on this device."
-                         : "Stroke Smoothing evens out wobble when you lift the Pencil or finger. Settings apply to this brush only.")
+                         : appDrawn ? "Stroke Smoothing evens out wobble as you draw. Settings apply to this brush only."
+                         : "Settings apply to this brush only.")
                 }
             }
             .navigationTitle(brush.title)

@@ -99,6 +99,7 @@ extension EditorViewModel {
 
     /// Add a text layer above the active layer (one undo step).
     func addTextLayer(_ info: TextLayerInfo) {
+        guard ensureLayerRoom() else { return }
         commitSelection()
         snapshot()
         let image = TextRenderer.render(info, canvasSize: document.canvasSize)

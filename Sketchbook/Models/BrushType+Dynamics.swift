@@ -9,6 +9,13 @@ extension BrushType {
     /// pressure / speed dynamics don't apply.
     var keepsNativePoints: Bool { [.pencil, .crayon, .watercolor].contains(inkType) }
 
+    /// Plain brushes (no effects, no particles) draw directly with PencilKit,
+    /// like Procreate's one-engine strokes: Apple Pencil pressure and tilt
+    /// come from the ink itself, and the stroke is never replaced on lift
+    /// (1.11). Their StreamLine, taper and pressure / speed dynamics don't
+    /// apply; only effect brushes are redrawn by the app.
+    var drawsDirect: Bool { !isStamp && effects.isEmpty }
+
     static func categoryDynamics(_ c: Category) -> BrushDynamics {
         switch c {
         case .sketching:

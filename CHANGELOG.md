@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.11]
+- Strokes stay exactly as you draw them when you lift Apple Pencil. Pens, pencils, markers, charcoal and pastels now draw directly with Apple Pencil, the way Procreate does: press harder for a bigger, darker line, and tilt a pencil to shade with its side. Brushes with effects, such as glow and sparkle trails, also keep their line when you lift.
+- New Sketch has many more canvas sizes, like Procreate: Screen Size, print sizes at 300 DPI (A5, A4, A3, US Letter, Legal, Tabloid, 4 x 6, 5 x 7 and 8 x 10 photo, comic page), social sizes (Instagram square, portrait and story, YouTube thumbnail, X, Pinterest, Facebook, phone wallpaper), video sizes from HD to 4K Cinema, and large canvases up to 5000 x 5000 px.
+- Custom Size, like Procreate: set the width, height, DPI and maximum layers. Sizes can be in pixels, inches, centimetres or millimetres, and the screen shows the pixel size, print size and how many layers this device can hold at that size. Your sizes are kept under My Sizes (touch and hold one to delete it).
+- A sketch keeps its DPI: shared PNG, JPEG and PDF files print at the size you made them for.
+- The Layers panel shows how many layers the page has out of its maximum, and stops adding layers at the limit.
+- Large canvases zoom in further for fine detail.
+- New Smudge tool: drag paint around like a wet finger. Set its size and strength, from a soft blend to a full pull. Each smudge stroke is one undo step.
+- The Disc colour picker is now round, like Procreate: a hue ring around a circular disc, with white at the upper left, the pure colour at the upper right and black along the bottom.
+
 ## [1.10]
 - Quick strokes drawn one after another no longer leave a duplicate line or lose a stroke: each stroke now keeps exactly the line you drew.
 - Strokes no longer change when you lift Apple Pencil or your finger. Pressure, speed, taper, smoothing and brush effects such as glow, bristles and sparkles now appear while you draw, so the line you see is the line you keep. With Shape Snap on, the clean shape appears while you hold still.

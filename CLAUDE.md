@@ -113,6 +113,16 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   queued as a `FinishedLive` and committed only onto the appended stroke that starts where it
   started (same `creationDate`); never a single "last output" slot (it put stroke 2's output
   on stroke 1: lost or doubled lines). `testQuickStrokesCommitOnceEach` checks the counts.
+- **Direct drawing** (1.11): plain brushes (`BrushType.drawsDirect`: no effects, no particles)
+  draw with PencilKit directly, like Procreate's one-engine strokes: `livePipeline` is nil
+  unless Shape Snap is on (then it only adds the snapped shape), `strokeProcessor` is nil (it
+  returns nil when it changed nothing), and `CanvasView.commit` reassigns `canvas.drawing`
+  only when a stroke was really replaced (`modified`). So lifting the Pencil never touches
+  the stroke. Brush dynamics, StreamLine and Pen Feel apply only to effect brushes. Live
+  frames use real samples only: predicted touches made the tail jump back on lift (Apple
+  Pencil only, so simulator tests never saw it). PencilKit's own live ink differs slightly
+  from its finished render (fountain pen edge, watercolor tip); `LiveStrokeUITests` allows
+  that for direct brushes and holds app-drawn brushes to 2%.
 - **Particle (stamp) brushes** (1.10): the drag preview draws each particle's BAKED
   strokes (`StampEngine.prepared` → `StampParticle.preview`), never a separate SwiftUI
   shape, and `endSprinkle` commits those same strokes. Build each particle as ONE stroke
@@ -163,6 +173,15 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   --environment-variables '{"SKETCH_OPEN":"1"}' com.tertiaryinfotech.sketchbookapp`, then
   confirm the process is alive and no new `Sketchbook-*.ips` appears under
   `devicectl device info files --domain-type systemCrashLogs`.
+- **Canvas sizes** (1.11): `Models/CanvasSpec.swift` holds the New Sketch presets (by
+  `CanvasCategory`), Custom Size units/DPI and `CustomCanvasStore` (My Sizes, UserDefaults).
+  1 canvas point = 1 output pixel, and fills, layers and filters work on full-size images, so
+  `CanvasLimits` caps a canvas by device memory (26 MP on 8 GB, 8192 px a side); never add a
+  preset or path that skips `spec.problem`. Check big canvases with `CanvasSizeUITests`.
+  `SketchDocument.dpi` (exports tag it; PDF pages are sized from it) and `maxLayers` (nil =
+  `CanvasLimits.maxLayers(for:)`, about a third of device memory at 4 B/px, like Procreate).
+  Every path that adds a layer must `guard ensureLayerRoom()` first. Custom Size number
+  fields clamp only when editing ends (clamping per keystroke rewrites the number mid-typing).
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 

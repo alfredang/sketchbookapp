@@ -337,7 +337,10 @@ struct LayersPanel: View {
                     .onDelete { offsets in offsets.forEach { vm.deleteLayer(at: $0) } }
                     .onMove { source, dest in vm.moveLayer(from: source, to: dest) }
                 }
-                Text("Tap a layer to select it. Hold and drag to reorder; swipe left to delete.")
+                Text("\(vm.document.layers.count) of \(vm.document.layerLimit) layers. "
+                     + (vm.canAddLayer ? "Tap a layer to select it. Hold and drag to reorder; swipe left to delete."
+                                       : "Layer limit reached: merge or delete a layer to add another."))
+                    .accessibilityIdentifier("layerCount")
                     .font(.caption).foregroundStyle(Theme.mutedInk)
                     .listRowBackground(Color.clear)
             }
@@ -351,8 +354,10 @@ struct LayersPanel: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { vm.duplicateActiveLayer() } label: { Image(systemName: "plus.square.on.square") }
                         .accessibilityLabel("Duplicate Layer")
+                        .disabled(!vm.canAddLayer)
                     Button { vm.addLayer() } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add Layer")
+                        .disabled(!vm.canAddLayer)
                 }
             }
             .sheet(item: $optionsFor) { target in

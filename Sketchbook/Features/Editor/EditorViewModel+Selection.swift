@@ -8,6 +8,7 @@ extension EditorViewModel {
     /// What the live canvas shows: the active layer minus the strokes that a
     /// selection session is currently moving (the overlay draws those).
     var canvasDrawing: PKDrawing {
+        if smudgeHidesActive { return PKDrawing() }
         guard let s = selection, document.layers.indices.contains(activeIndex),
               document.layers[activeIndex].id == s.layerID else { return activeDrawing }
         let hidden = Set(s.indices)

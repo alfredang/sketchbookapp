@@ -2,6 +2,8 @@ import AVFoundation
 import Photos
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+import ImageIO
 
 /// What to share, modelled on Procreate's Actions → Share and Video menus:
 /// flattened image formats, a multi-page PDF, and a time-lapse video of the
@@ -53,14 +55,32 @@ enum ShareExporter {
     static func imageFile(_ document: SketchDocument, jpeg: Bool) -> URL? {
         let img = image(document)
         let url = tempURL(document.title, jpeg ? "jpg" : "png")
-        guard let data = jpeg ? img.jpegData(compressionQuality: 0.92) : img.pngData() else { return nil }
+        guard let data = encoded(img, jpeg: jpeg, dpi: document.dpi) else { return nil }
         return (try? data.write(to: url)) != nil ? url : nil
+    }
+
+    /// PNG / JPEG data tagged with the sketch's DPI, so it prints at the size
+    /// it was made for. The image is rendered at `img.scale`× the canvas, so
+    /// the tag is scaled the same way.
+    static func encoded(_ img: UIImage, jpeg: Bool, dpi: Double) -> Data? {
+        guard let cg = img.cgImage else { return jpeg ? img.jpegData(compressionQuality: 0.92) : img.pngData() }
+        let data = NSMutableData()
+        let type = (jpeg ? UTType.jpeg : UTType.png).identifier as CFString
+        guard let dest = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
+        let tagged = dpi * Double(img.scale)
+        var props: [CFString: Any] = [kCGImagePropertyDPIWidth: tagged, kCGImagePropertyDPIHeight: tagged]
+        if jpeg { props[kCGImageDestinationLossyCompressionQuality] = 0.92 }
+        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
     /// Every page as one page of a PDF, in page order.
     static func pdfFile(_ document: SketchDocument) -> URL? {
         let url = tempURL(document.title, "pdf")
-        let size = document.canvasSize
+        // PDF pages are in points (1/72 in): size them for the sketch's DPI so
+        // an A4 sketch prints as A4.
+        let points = 72 / max(document.dpi, 1)
+        let size = CGSize(width: document.canvasSize.width * points, height: document.canvasSize.height * points)
         let bounds = CGRect(origin: .zero, size: size)
         let renderer = UIGraphicsPDFRenderer(bounds: bounds)
         do {
