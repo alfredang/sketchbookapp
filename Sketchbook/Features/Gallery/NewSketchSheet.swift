@@ -213,7 +213,8 @@ struct CustomCanvasView: View {
     /// The chosen layer cap; nil = the most this device holds at the size.
     @State private var layers: Int?
     @State private var save = true
-    @FocusState private var editing: Bool
+    @FocusState private var editing: String?
+    @State private var drafts: [String: String] = [:]
 
     private var spec: CanvasSpec {
         var s = CanvasSpec(id: "custom-\(UUID().uuidString)", name: name.trimmingCharacters(in: .whitespaces).isEmpty
@@ -241,6 +242,8 @@ struct CustomCanvasView: View {
                 number("Width", unit: unit.title, value: $width, id: "customWidth")
                 number("Height", unit: unit.title, value: $height, id: "customHeight")
                 Button {
+                    editing = nil
+                    drafts.removeAll()
                     (width, height) = (height, width)
                 } label: {
                     Label("Swap Width and Height", systemImage: "arrow.left.arrow.right")
@@ -269,7 +272,7 @@ struct CustomCanvasView: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(minWidth: 44)
-                            .focused($editing)
+                            .focused($editing, equals: "customMaxLayers")
                             .accessibilityIdentifier("customMaxLayers")
                         Stepper("Maximum Layers", value: layerBinding(deviceMax), in: 1...deviceMax)
                             .labelsHidden()
@@ -289,25 +292,26 @@ struct CustomCanvasView: View {
         // Clamp only when editing ends: clamping per keystroke rewrites the
         // number mid-typing ("30" → 72 while typing 150).
         .onChange(of: editing) { _, now in
-            if !now { dpi = min(max(dpi, CanvasLimits.minDPI), CanvasLimits.maxDPI) }
+            drafts = drafts.filter { $0.key == now }
+            if now != "customDPI" { dpi = min(max(dpi, CanvasLimits.minDPI), CanvasLimits.maxDPI) }
         }
         // Tapping a number selects it, so typing replaces it (as in Procreate).
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             guard let field = note.object as? UITextField, field.keyboardType != .default else { return }
-            DispatchQueue.main.async { field.selectAll(nil) }
+            if field.isFirstResponder { field.selectAll(nil) }
         }
         .navigationTitle("Custom Size")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Create") { onCreate(s, save) }
-                    .disabled(problem != nil)
+                    .disabled(problem != nil || drafts.values.contains { parsedDimension($0) == nil })
                     .accessibilityIdentifier("customCreate")
             }
             // The number pads have no return key.
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { editing = false }
+                Button("Done") { editing = nil }
                     .accessibilityIdentifier("customKeyboardDone")
             }
         }
@@ -320,13 +324,26 @@ struct CustomCanvasView: View {
                 set: { v in layers = v >= deviceMax ? nil : max(v, 1) })
     }
 
+    private func parsedDimension(_ input: String) -> Double? {
+        let normalized = input.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
+        guard let n = Double(normalized), n.isFinite, n >= 0, n <= 1_000_000 else { return nil }
+        return n
+    }
+
     private func number(_ title: String, unit: String?, value: Binding<Double>, id: String) -> some View {
         LabeledContent(title) {
             HStack(spacing: 4) {
-                TextField(title, value: value, format: .number.precision(.fractionLength(0...2)))
+                TextField(title, text: Binding(get: {
+                    drafts[id] ?? value.wrappedValue.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+                }, set: { input in
+                    // Preserve partial input (including an empty string or trailing
+                    // decimal) while the live canvas summary updates.
+                    drafts[id] = input
+                    if let n = parsedDimension(input) { value.wrappedValue = n }
+                }))
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
-                    .focused($editing)
+                    .focused($editing, equals: id)
                     .accessibilityIdentifier(id)
                 if let unit { Text(unit).foregroundStyle(Theme.mutedInk) }
             }
@@ -335,6 +352,8 @@ struct CustomCanvasView: View {
 
     /// Keep the same physical size when the units change.
     private func convert(from old: CanvasUnit, to new: CanvasUnit) {
+        editing = nil
+        drafts.removeAll()
         func px(_ v: Double) -> Double { old.pixels(v, dpi: dpi) }
         func back(_ p: Double) -> Double {
             let one = new.pixels(1, dpi: dpi)

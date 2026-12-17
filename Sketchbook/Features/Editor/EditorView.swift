@@ -10,6 +10,12 @@ struct EditorView: View {
 
     @State private var showLayers = false
     @State private var showBrushes = false
+    @AppStorage("brushBar.hidden") private var brushHidden = false
+    @AppStorage("brushBar.right") private var brushRight = false
+    @State private var guideLayout = GuideLayout()
+    @State private var editGuide = false
+    @State private var drawingInk = false
+    @State private var floatingPhoto: UIImage?
     @State private var showShapes = false
     @State private var showWidth = false
     @State private var showFillColor = false
@@ -18,7 +24,7 @@ struct EditorView: View {
     @State private var showPhotoPicker = false
     @State private var photoItem: PhotosPickerItem?
     /// Whether a picked photo becomes artwork content or a tracing reference.
-    private enum PhotoTarget { case insert, reference }
+    private enum PhotoTarget { case insert, reference, floating }
     @State private var photoTarget: PhotoTarget = .reference
     @State private var showFileImporter = false
     @State private var showAdjustments = false
@@ -81,10 +87,18 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 Deferred { topBar }
                 Divider()
+                if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
                 Deferred { canvasArea }
                     .background(Theme.background)
                     .overlay(alignment: .bottom) { Deferred { pageControl } }
-                    .overlay(alignment: .leading) { Deferred { brushSidebar } }
+                    .overlay(alignment: brushRight ? .trailing : .leading) {
+                        Deferred { brushDock }
+                    }
+                    .overlay {
+                        if let photo = floatingPhoto {
+                            FloatingReference(photo: photo) { floatingPhoto = nil }
+                        }
+                    }
                     .overlay(alignment: .topTrailing) { CastChip { showCast = true } }
             }
             // iPad: docked, collapsible, tabbed inspector on the right.
@@ -189,6 +203,7 @@ struct EditorView: View {
                     switch target {
                     case .insert: vm.insertImage(image)
                     case .reference: vm.importReference(image)
+                    case .floating: floatingPhoto = image
                     }
                 }
             }
@@ -510,6 +525,21 @@ struct EditorView: View {
     /// eyedropper, brush OPACITY below, then undo / redo. Each slider is
     /// titled, shows its value, and previews the dab while dragging. Size
     /// follows the eraser when the eraser is the active tool.
+    private var brushDock: some View {
+        VStack(spacing: 2) {
+            Button { brushHidden.toggle() } label: {
+                Image(systemName: brushHidden == brushRight ? "chevron.left" : "chevron.right")
+                    .frame(width: 38, height: 32)
+                    .background(.regularMaterial, in: Capsule())
+            }
+            .accessibilityLabel(brushHidden ? "Show brush controls" : "Hide brush controls")
+            if !brushHidden { brushSidebar }
+        }
+        .contextMenu {
+            Button(brushRight ? "Move to Left" : "Move to Right") { brushRight.toggle() }
+        }
+    }
+
     private var brushSidebar: some View {
         let erasing = vm.toolMode == .erase
         let smudging = vm.toolMode == .smudge
@@ -520,14 +550,16 @@ struct EditorView: View {
             : erasing
                 ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
                 : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) })
+        let diameter = smudging || (erasing && !vm.isBrushErasing) ? CGFloat(sizeValue) : vm.brushDiameter
+        let screenDiameter = vm.activeBrush.isStamp || smudging ? diameter : diameter * (canvasZoom > 0 ? canvasZoom : 1)
         let smudgeRange = Double(SmudgeSettings.sizeRange.lowerBound)...Double(SmudgeSettings.sizeRange.upperBound)
         return VStack(spacing: 6) {
             sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle")
             VerticalSlider(value: sizeBinding,
                            range: smudging ? smudgeRange : erasing ? 4...120 : 1...60,
                            label: smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size slider",
-                           valueText: "\(Int(sizeValue.rounded())) pt") {
-                let d = min(max(sizeValue, 2), 56)
+                           valueText: "≈ \(Int(diameter.rounded())) px") {
+                let d = min(max(screenDiameter, 1), 56)
                 Circle()
                     .fill(erasing || smudging ? Theme.ink.opacity(0.15) : vm.color)
                     .overlay(Circle().stroke(Theme.ink.opacity(0.35), lineWidth: erasing || smudging ? 1.5 : 0))
@@ -650,9 +682,9 @@ struct EditorView: View {
                         Haptics.select()
                     } label: {
                         if abs(p - current) < 0.5 {
-                            Label("\(Int(p)) pt", systemImage: "checkmark")
+                            Label("\(Int(p))", systemImage: "checkmark")
                         } else {
-                            Text("\(Int(p)) pt")
+                            Text("\(Int(p))")
                         }
                     }
                 }
@@ -664,7 +696,7 @@ struct EditorView: View {
             HStack(spacing: 5) {
                 Circle()
                     .fill(Theme.ink)
-                    .frame(width: max(4, min(current * 0.45, 18)), height: max(4, min(current * 0.45, 18)))
+                    .frame(width: max(4, min((smudging ? current : Double(vm.brushDiameter)) * 0.45, 18)), height: max(4, min((smudging ? current : Double(vm.brushDiameter)) * 0.45, 18)))
                     .frame(width: 18, height: 18)
                 Text("\(Int(current.rounded()))")
                     .font(.subheadline.monospacedDigit().weight(.semibold))
@@ -953,6 +985,9 @@ struct EditorView: View {
                     Label("Insert a File", systemImage: "folder")
                 }
                 Divider()
+                Button { photoTarget = .floating; showPhotoPicker = true } label: {
+                    Label("Floating Reference", systemImage: "rectangle.on.rectangle")
+                }
                 Button { photoTarget = .reference; showPhotoPicker = true } label: {
                     Label("Import Reference Photo", systemImage: "photo.on.rectangle.angled")
                 }
@@ -961,6 +996,10 @@ struct EditorView: View {
             }
             Button { arImage = vm.exportedImage() } label: {
                 Label("View in AR", systemImage: "arkit")
+            }
+            Menu("Brush Toolbar") {
+                Toggle("Hide Toolbar", isOn: $brushHidden)
+                Toggle("Right Side", isOn: $brushRight)
             }
             Button { vm.save() } label: {
                 Label("Save", systemImage: "icloud.and.arrow.up")
@@ -1047,22 +1086,28 @@ struct EditorView: View {
 
             Menu("Drawing Guide") {
                 ForEach(PerspectiveGuide.allCases) { g in
-                    Button { vm.perspective = g } label: {
+                    Button {
+                        vm.perspective = g
+                        editGuide = [PerspectiveGuide.onePoint, .twoPoint, .threePoint].contains(g)
+                    } label: {
                         Label(g.title, systemImage: vm.perspective == g ? "checkmark" : "skew")
                     }
                 }
             }
 
+            if [PerspectiveGuide.onePoint, .twoPoint, .threePoint].contains(vm.perspective) {
+                Toggle("Edit Perspective Guide", isOn: $editGuide)
+                Button("Reset Guide") { guideLayout = GuideLayout() }
+            }
+
             Menu("Filter Effect") {
-                ForEach(SketchFilter.photo) { f in
-                    Button { vm.applyFilter(f) } label: { Text(f.title) }
-                }
+                ForEach(SketchFilter.photo.filter { $0 != .none }) { f in effectButton(f) }
+                Button("Reset to Original") { vm.applyFilter(.none) }.disabled(vm.activeEffects.isEmpty)
             }
 
             Menu("Painting Style") {
-                ForEach(SketchFilter.painting) { f in
-                    Button { vm.applyFilter(f) } label: { Text(f.title) }
-                }
+                ForEach(SketchFilter.painting) { f in effectButton(f) }
+                Button("Reset to Original") { vm.applyFilter(.none) }.disabled(vm.activeEffects.isEmpty)
             }
 
             Menu("Distort & Blur") {
@@ -1070,6 +1115,14 @@ struct EditorView: View {
                     Button { vm.applyFilter(f) } label: { Text(f.title) }
                 }
             }
+        }
+    }
+
+    private func effectButton(_ effect: SketchFilter) -> some View {
+        let selected = vm.activeEffects.contains(effect)
+        return Button { vm.applyFilter(effect) } label: {
+            if selected { Label(effect.title, systemImage: "checkmark") }
+            else { Text(effect.title) }
         }
     }
 
@@ -1121,7 +1174,7 @@ struct EditorView: View {
                 // Symmetry + perspective/drawing guides (zoom-synced)
                 Group {
                     SymmetryGuides(mode: vm.symmetry, size: disp)
-                    PerspectiveGuides(guide: vm.perspective, size: disp)
+                    PerspectiveGuides(guide: vm.perspective, size: disp, layout: guideLayout)
                 }
                 .scaleEffect(zf, anchor: .topLeading)
                 .offset(x: -off.x, y: -off.y)
@@ -1176,6 +1229,11 @@ struct EditorView: View {
                         .accessibilityIdentifier("eyedropperCatcher")
                 }
 
+                if editGuide {
+                    GuideControls(guide: vm.perspective, layout: $guideLayout,
+                                  size: disp, zoom: zf, offset: off) { editGuide = false }
+                }
+
                 if let e = vm.eyedropper {
                     let pos = CGPoint(x: e.point.x * eff - off.x, y: e.point.y * eff - off.y)
                     EyedropperLoupe(state: e)
@@ -1192,7 +1250,6 @@ struct EditorView: View {
             })
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
-                    if vm.toolMode == .lasso { SelectionBar(vm: vm) }
                     if let t = vm.toast {
                         Text(t)
                             .font(.subheadline.weight(.semibold))
@@ -1218,26 +1275,28 @@ struct EditorView: View {
     /// All layers in order, split around the single persistent PencilKit
     /// canvas: layers below the active one (and the active layer's raster
     /// contents) render beneath it, layers above render on top. Keeping ONE
-    /// canvas across layer/page switches (instead of recreating it inside the
-    /// ForEach) preserves zoom and prevents in-flight strokes from committing
-    /// to the wrong layer when the active layer changes.
+    /// canvas during layer switches preserves zoom. A new page gets a fresh
+    /// coordinator so delayed PencilKit callbacks cannot overwrite another page.
     @ViewBuilder
     private func layerStack(cs: CGSize, disp: CGSize, zf: CGFloat, off: CGPoint) -> some View {
         let layers = vm.document.layers
         let active = vm.activeIndex
         let activeLayer = layers.indices.contains(active) ? layers[active] : nil
 
+        let previewEffects = activeLayer?.hasEffects == true && !drawingInk && vm.selection == nil && !vm.smudgeHidesActive
         // Below the ink: earlier layers + the active layer's raster contents
         // (fills, filters, imported art).
         ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
             if layer.isVisible && idx <= active {
                 if idx == active {
-                    if layer.isReference {
+                    if layer.isReference || previewEffects {
                         // A reference selected as the active layer still shows
                         // (the live canvas is hidden/locked for references).
                         zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                         disp: disp, zf: zf, off: off)
                             .opacity(layer.opacity)
+                            .mask { clipMask(for: idx, cs: cs, disp: disp, zf: zf, off: off) }
+                            .blendMode(layer.blend.swiftUI)
                     } else if let image = layer.image, !vm.selectionHidesActiveImage, !vm.smudgeHidesActive {
                         zoomSyncedImage(image, disp: disp, zf: zf, off: off)
                             .offset(textOffset(layer))
@@ -1256,7 +1315,16 @@ struct EditorView: View {
             }
         }
 
-        CanvasView(drawing: Binding(get: { vm.canvasDrawing }, set: { vm.activeDrawing = $0 }),
+        let pageID = vm.document.pages[vm.currentPage].id
+        CanvasView(drawing: Binding(get: { vm.canvasDrawing }, set: { ink in
+                       guard vm.document.pages[vm.currentPage].id == pageID,
+                             vm.document.layers.indices.contains(vm.activeIndex),
+                             vm.document.layers[vm.activeIndex].id == activeLayer?.id else { return }
+                       vm.activeDrawing = ink
+                   }),
+                   drawingActivity: { drawing in
+                       if activeLayer?.hasEffects == true { drawingInk = drawing }
+                   },
                    tool: vm.currentTool,
                    isRulerActive: vm.isRulerActive,
                    // Allow finger for lasso selection even when finger-drawing is off.
@@ -1286,6 +1354,7 @@ struct EditorView: View {
                        }
                    },
                    onViewportChange: { zoom, offset in
+                       guard vm.document.pages[vm.currentPage].id == pageID else { return }
                        canvasZoom = zoom
                        canvasOffset = offset
                    },
@@ -1307,6 +1376,9 @@ struct EditorView: View {
                    eraseBackdrop: vm.isBrushErasing ? { vm.eraseBackdrop() } : nil,
                    onEraseStrokes: vm.isBrushErasing ? { vm.eraseWithStrokes($0) } : nil)
             .frame(width: disp.width, height: disp.height)
+            .id(pageID)
+            .onChange(of: activeLayer?.id) { _, _ in drawingInk = false }
+            .mask { Color.white.opacity(previewEffects ? 0 : 1) }
             .opacity((activeLayer?.isVisible ?? false) && !(activeLayer?.isReference ?? false)
                      ? (activeLayer?.opacity ?? 1) : 0)
             .mask { clipMask(for: active, cs: cs, disp: disp, zf: zf, off: off) }

@@ -262,13 +262,15 @@ struct AdjustmentDetail: View {
         guard let base = baseImage else { return }
         let adj = adjustment
         let p = params
+        let effects = vm.activeEffects
         let gradient = adj.usesGradient ? library.selected : nil
         // Pixel values are in canvas pixels; the preview is smaller.
         let scale = base.size.width * base.scale / max(vm.document.canvasSize.width, 1)
         previewTask?.cancel()
         previewTask = Task {
             let img = await Task.detached(priority: .userInitiated) {
-                AdjustmentEngine.apply(adj, to: base, params: p, gradient: gradient, pixelScale: scale)
+                let adjusted = AdjustmentEngine.apply(adj, to: base, params: p, gradient: gradient, pixelScale: scale)
+                return effects.reduce(adjusted) { FilterEngine.apply($1, to: $0) }
             }.value
             if !Task.isCancelled { previewImage = img }
         }
@@ -326,7 +328,7 @@ struct GradientEditor: View {
                 }
                 if gradient.stops.indices.contains(selected) {
                     Section("Selected Point") {
-                        ColorPicker("Colour", selection: Binding(
+                        ColorPicker("Edit Colour", selection: Binding(
                             get: { Color(uiColor: gradient.stops[selected].color) },
                             set: { gradient.stops[selected].hex = UIColor($0).hexString }), supportsOpacity: false)
                         Button(role: .destructive) {

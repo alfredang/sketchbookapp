@@ -57,11 +57,12 @@ enum LayerCompositor {
     /// Layer pixels (image + strokes) without the light-mode wrapper — callers
     /// must already be inside `renderInLightMode`.
     private static func renderLayerRaw(_ layer: Layer, size: CGSize, scale: CGFloat) -> UIImage {
-        UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
+        let source = UIGraphicsImageRenderer(size: size, format: format(scale: scale)).image { _ in
             let rect = CGRect(origin: .zero, size: size)
             layer.image?.draw(in: rect)
             layer.drawing.image(from: rect, scale: scale).draw(in: rect)
         }
+        return layer.applyingEffects(to: source)
     }
 
     /// Nearest non-clipped layer below `index`.
@@ -176,8 +177,7 @@ enum LayerCompositor {
                 ctx.cgContext.fill(rect)
                 for layer in page.layers where layer.isVisible && !layer.isReference {
                     let mode = layer.blend.cgBlendMode
-                    layer.image?.draw(in: rect, blendMode: mode, alpha: layer.opacity)
-                    layer.drawing.image(from: CGRect(origin: .zero, size: canvasSize), scale: ratio)
+                    renderLayerRaw(layer, size: canvasSize, scale: ratio)
                         .draw(in: rect, blendMode: mode, alpha: layer.opacity)
                 }
             }
@@ -202,9 +202,8 @@ enum LayerCompositor {
                 let rect = CGRect(origin: .zero, size: target)
                 UIColor(hex: backgroundHex).setFill()
                 ctx.cgContext.fill(rect)
-                layer.image?.draw(in: rect, blendMode: .normal, alpha: layer.opacity)
-                layer.drawing.image(from: CGRect(origin: .zero, size: canvasSize), scale: ratio)
-                    .draw(in: rect, blendMode: .normal, alpha: layer.opacity)
+                renderLayerRaw(layer, size: canvasSize, scale: ratio)
+                        .draw(in: rect, blendMode: .normal, alpha: layer.opacity)
             }
         }
         return result

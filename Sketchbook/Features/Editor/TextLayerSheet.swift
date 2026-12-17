@@ -93,7 +93,9 @@ struct TextLayerSheet: View {
         if let i = editingIndex, vm.document.layers.indices.contains(i) {
             let center = vm.document.layers[i].text?.center
                 ?? CGPoint(x: vm.document.canvasSize.width / 2, y: vm.document.canvasSize.height / 2)
-            vm.updateTextLayer(at: i, makeInfo(center: center))
+            var updated = makeInfo(center: center)
+            updated.rotation = vm.document.layers[i].text?.rotation
+            vm.updateTextLayer(at: i, updated)
             dismiss()
             onDone(i)
         } else {

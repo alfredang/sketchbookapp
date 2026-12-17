@@ -37,6 +37,15 @@ struct Layer: Identifiable, Codable, Equatable {
     var text: TextLayerInfo?
     /// When the raster contents last changed (Replay timeline). nil = start.
     var imageModifiedAt: Date?
+    // Absent in older documents. Strokes and imageData remain the editable source.
+    var effects: [SketchFilter]?
+    var hasEffects: Bool { effects?.isEmpty == false }
+
+    func applyingEffects(to source: UIImage) -> UIImage {
+        (effects ?? []).reduce(source) { image, effect in
+            autoreleasepool { FilterEngine.apply(effect, to: image) }
+        }
+    }
 
     var blend: LayerBlendMode { blendMode ?? .normal }
 
@@ -82,6 +91,7 @@ struct TextLayerInfo: Codable, Equatable {
     /// Centre of the text block in canvas coordinates.
     var centerX: Double
     var centerY: Double
+    var rotation: Double? = nil
 
     var center: CGPoint {
         get { CGPoint(x: centerX, y: centerY) }

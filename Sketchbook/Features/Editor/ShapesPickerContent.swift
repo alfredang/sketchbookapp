@@ -43,7 +43,7 @@ struct ShapesPickerContent: View {
                         ColorPicker("Stroke color", selection: $vm.color, supportsOpacity: true)
                     }
                     HStack(spacing: 12) {
-                        Text("Width").font(.subheadline).foregroundStyle(Theme.ink)
+                        Text("Stroke Width").font(.subheadline).foregroundStyle(Theme.ink)
                         Slider(value: $vm.shapeStrokeWidth, in: 1...40)
                         Text("\(Int(vm.shapeStrokeWidth)) pt").font(.subheadline.monospacedDigit())
                             .foregroundStyle(Theme.ink).frame(width: 46, alignment: .trailing)

@@ -2,7 +2,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import UIKit
 
-enum SketchFilter: String, CaseIterable, Identifiable {
+enum SketchFilter: String, Codable, CaseIterable, Identifiable {
     case none
     case mono
     case sepia

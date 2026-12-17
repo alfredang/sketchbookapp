@@ -7,7 +7,7 @@ import XCTest
 final class V14FeatureUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func newSketch(_ app: XCUIApplication) {
+    private func newSketch(_ app: XCUIApplication, title: String? = nil) {
         // The editor auto-locks to landscape on iPad, which desyncs XCUITest's
         // coordinate space from the rendered UI — disable it for these tests.
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
@@ -21,6 +21,11 @@ final class V14FeatureUITests: XCTestCase {
         else { app.buttons["New"].firstMatch.tap() }
         let create = app.buttons["Create"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
+        if let title {
+            let field = app.textFields["Title"].firstMatch
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + title)
+        }
         create.tap()
         sleep(1)
     }
@@ -186,6 +191,41 @@ final class V14FeatureUITests: XCTestCase {
         XCTAssertTrue(slider.waitForExistence(timeout: 5), "eraser size slider should appear")
         slider.adjust(toNormalizedSliderPosition: 0.8)
         snapshot("v14-08-eraser-size")
+    }
+
+    /// Check pixels on all five pages after returning through the gallery.
+    func testFivePagesRetainDistinctInkAfterReopen() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-defaultBrush", "thickLiner"]
+        let title = "Pages-" + String(UUID().uuidString.prefix(8))
+        newSketch(app, title: title)
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        let positions: [CGFloat] = [0.25, 0.35, 0.45, 0.55, 0.65]
+        for i in positions.indices {
+            if i > 0 {
+                app.buttons["pagesMenu"].tap()
+                app.buttons["Add Page After"].firstMatch.tap()
+            }
+            XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+            let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: positions[i]))
+            let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: positions[i]))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: 200, thenHoldForDuration: 0.1)
+            usleep(450_000)
+            if i == 0 { calibrateCanvasSampling(app, darkAt: 0.5, positions[i]) }
+            XCTAssertLessThan(canvasBrightness(app, 0.5, positions[i]), 220)
+        }
+        for _ in 1...4 { app.buttons["prevPage"].tap() }
+        app.buttons["Back"].firstMatch.tap()
+        let saved = app.staticTexts[title].firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 6))
+        saved.tap()
+        for i in positions.indices {
+            if i > 0 { app.buttons["nextPage"].tap() }
+            XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+            usleep(400_000)
+            XCTAssertLessThan(canvasBrightness(app, 0.5, positions[i]), 220)
+            XCTAssertGreaterThan(canvasBrightness(app, 0.5, positions[(i + 1) % 5]), 230)
+        }
     }
 
     /// iPad pages sidebar: manual expand, thumbnails show content, drag to

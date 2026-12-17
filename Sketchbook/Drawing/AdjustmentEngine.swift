@@ -203,7 +203,6 @@ enum SketchAdjustment: String, CaseIterable, Identifiable {
         case (.chromaticAberration, "cx"), (.chromaticAberration, "cy"): return v("mode") == 1
         case (.gradientFill, "angle"): return v("style") == 0 || v("style") == 2
         case (.gradientFill, "cx"), (.gradientFill, "cy"): return v("style") != 0
-        case (.noise, "scale"): return v("type") != 0
         default: return true
         }
     }
@@ -346,7 +345,7 @@ enum AdjustmentEngine {
 
         case .noise:
             output = noise(input, type: mode("type"), amount: value("amount"),
-                           scale: value("scale"), seed: UInt64(value("seed")))
+                           scale: value("scale"), seed: UInt64(value("seed")), pixelScale: pixelScale)
             keepAlpha = true
 
         case .sharpen:
@@ -500,7 +499,8 @@ enum AdjustmentEngine {
 
     /// Grain, or Procreate-style Clouds / Billows / Ridges fractal noise
     /// (three octaves of smooth value noise).
-    private static func noise(_ input: CIImage, type: Int, amount: Double, scale: Double, seed: UInt64) -> CIImage? {
+    private static func noise(_ input: CIImage, type: Int, amount: Double, scale: Double,
+                              seed: UInt64, pixelScale: CGFloat) -> CIImage? {
         let e = input.extent
         let offset = CGFloat(seed % 50) * 97
         func octave(_ cell: CGFloat) -> CIImage {
@@ -516,9 +516,8 @@ enum AdjustmentEngine {
         }
         var field: CIImage
         if type == 0 {
-            field = CIFilter.randomGenerator().outputImage!
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
-                .cropped(to: e)
+            let grain = 1 + 11 * CGFloat((scale - 1) / 99)
+            field = octave(max(1, grain * pixelScale))
         } else {
             let base = max(4, CGFloat(scale) / 100 * max(e.width, e.height) / 3)
             var sum: CIImage?

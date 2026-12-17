@@ -220,7 +220,7 @@ final class EditorViewModel: ObservableObject {
 
     func inactiveLayerImage(_ layer: Layer, size: CGSize) -> UIImage {
         if let img = layerImageCache[layer.id] { return img }
-        let img = LayerCompositor.renderLayer(layer, size: size)
+        let img = layer.applyingEffects(to: LayerCompositor.renderLayer(layer, size: size))
         layerImageCache[layer.id] = img
         return img
     }
@@ -353,6 +353,13 @@ final class EditorViewModel: ObservableObject {
         isBrushErasing ? UIColor.black.withAlphaComponent(CGFloat(eraseOpacity)) : inkColor
     }
 
+    var brushDiameter: CGFloat {
+        if activeBrush.isStamp { return activeBrushSize * 0.9 }
+        guard let tool = currentTool as? PKInkingTool else { return eraseWidth }
+        let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
+        return base * activeBrush.broadScale(activeBrushSize, settings: activeBrushSettings)
+    }
+
     var currentTool: PKTool {
         switch toolMode {
         case .draw:
@@ -391,11 +398,13 @@ final class EditorViewModel: ObservableObject {
         let settings = activeBrushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
-        if brush.drawsDirect && !snapOn { return nil }
+        let factor = brush.broadScale(activeBrushSize, settings: settings)
+        if brush.drawsDirect && !snapOn && factor == 1 { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
             var snapped: ShapeRecognizer.Kind?
-            for stroke in strokes {
+            for original in strokes {
+                let stroke = factor > 1 ? original.broadened(by: factor) : original
                 if snapOn,
                    StrokeProcessing.endHoldDuration(stroke, toolUp: toolUp) >= StrokeProcessing.snapHoldDuration,
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
@@ -422,7 +431,7 @@ final class EditorViewModel: ObservableObject {
                     self?.showToast("Shape Snap: \(kind.title)")
                 }
             }
-            if snapped == nil && effects.isEmpty { return nil }
+            if snapped == nil && effects.isEmpty && factor == 1 { return nil }
             if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             return out
         }
@@ -445,7 +454,8 @@ final class EditorViewModel: ObservableObject {
         let snapOn = shapeSnapEnabled
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
-        let direct = brush.drawsDirect
+        let factor = brush.broadScale(activeBrushSize, settings: settings)
+        let direct = brush.drawsDirect && factor == 1
         let replacing = effects.contains(where: \.replacesLine)
         // A brush eraser always needs the overlay: its preview reveals what
         // lies beneath the stroke (PencilKit's own ink is hidden).
@@ -460,10 +470,11 @@ final class EditorViewModel: ObservableObject {
         }
 
         // PencilKit's ink stays visible unless the app redraws the whole line.
-        let hides = erasing || (!direct && (!native || replacing))
+        let hides = erasing || factor > 1 || (!direct && (!native || replacing))
         return LiveStrokePipeline(hidesInk: hides) { [weak self] samples, now, date, final in
-            let raw = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
+            let sampled = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
                                                feel: PenFeelStore.current)
+            let raw = factor > 1 ? sampled.broadened(by: factor, respondToPressure: native || brush.drawsDirect) : sampled
             let seed = StrokeRandom.seed(for: samples.first?.location ?? .zero)
             return StrokeRandom.seeded(seed) {
                 if snapOn, samples.count > 2,
@@ -477,6 +488,10 @@ final class EditorViewModel: ObservableObject {
                     }
                     let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
+                }
+                if factor > 1 && (brush.drawsDirect || native) {
+                    let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
+                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
                 }
                 if direct {
                     // PencilKit draws the stroke; nothing to add or replace.
@@ -659,6 +674,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Insert a blank page immediately before the current page and switch to it.
     func addPageBefore() {
+        commitPendingShape()
         commitSelection()
         snapshot()
         flushActiveDrawing()
@@ -670,6 +686,7 @@ final class EditorViewModel: ObservableObject {
 
     /// Insert a blank page immediately after the current page and switch to it.
     func addPageAfter() {
+        commitPendingShape()
         commitSelection()
         snapshot()
         flushActiveDrawing()
@@ -681,6 +698,7 @@ final class EditorViewModel: ObservableObject {
 
     func goToPage(_ index: Int) {
         guard document.pages.indices.contains(index), index != document.currentPageIndex else { return }
+        commitPendingShape()
         commitSelection()
         flushActiveDrawing()
         document.currentPageIndex = index
@@ -891,8 +909,12 @@ final class EditorViewModel: ObservableObject {
     }
 
     func moveLayer(from source: IndexSet, to destination: Int) {
+        commitPendingShape()
+        commitSelection()
+        let id = document.layers[activeIndex].id
         snapshot()
         document.layers.move(fromOffsets: source, toOffset: destination)
+        if let i = document.layers.firstIndex(where: { $0.id == id }) { document.activeLayerIndex = i }
         invalidateLayerImage(nil)
     }
 
@@ -952,6 +974,7 @@ final class EditorViewModel: ObservableObject {
         guard document.layers.indices.contains(index), !document.layers[index].isLocked else { return }
         snapshot()
         document.layers[index].drawing = PKDrawing()
+        document.layers[index].effects = nil
         document.layers[index].imageData = nil
         document.layers[index].placedShapes = nil
         invalidateLayerImage(document.layers[index].id)
@@ -969,6 +992,7 @@ final class EditorViewModel: ObservableObject {
         let merged = LayerCompositor.merge(upper: document.layers[index],
                                            lower: document.layers[index - 1],
                                            size: size)
+        document.layers[index - 1].effects = nil
         document.layers[index - 1].imageData = merged.pngData()
         document.layers[index - 1].drawing = PKDrawing()
         document.layers.remove(at: index)
@@ -1185,14 +1209,31 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Filters (apply to active layer)
 
+    var activeEffects: [SketchFilter] {
+        guard document.layers.indices.contains(activeIndex) else { return [] }
+        return document.layers[activeIndex].effects ?? []
+    }
+
     func applyFilter(_ filter: SketchFilter) {
-        guard filter != .none, document.layers.indices.contains(activeIndex) else { return }
-        snapshot()
-        let size = document.canvasSize
-        let rendered = LayerCompositor.renderLayer(document.layers[activeIndex], size: size, scale: 1)
-        let filtered = FilterEngine.apply(filter, to: rendered)
-        document.layers[activeIndex].imageData = filtered.pngData()
-        document.layers[activeIndex].drawing = PKDrawing() // baked into the image
+        guard document.layers.indices.contains(activeIndex), !activeLayerLocked,
+              !document.layers[activeIndex].isReference else { return }
+        commitPendingShape()
+        commitSelection()
+        if SketchFilter.distort.contains(filter) {
+            let raw = LayerCompositor.renderLayer(document.layers[activeIndex], size: document.canvasSize)
+            guard let data = FilterEngine.apply(filter, to: raw).pngData() else { return }
+            snapshot()
+            document.layers[activeIndex].imageData = data
+            document.layers[activeIndex].drawing = PKDrawing()
+        } else {
+            var stack = activeEffects
+            if filter == .none { stack.removeAll() }
+            else if let i = stack.firstIndex(of: filter) { stack.remove(at: i) }
+            else { stack.append(filter) }
+            guard stack != activeEffects else { return }
+            snapshot()
+            document.layers[activeIndex].effects = stack.isEmpty ? nil : stack
+        }
         invalidateLayerImage(document.layers[activeIndex].id)
     }
 

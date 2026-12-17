@@ -133,6 +133,9 @@ struct ColorPanelSheet: View {
 struct ColorPanel: View {
     @ObservedObject var vm: EditorViewModel
     @ObservedObject private var store = PaletteStore.shared
+    @State private var renameID: UUID?
+    @State private var renamingPalette = false
+    @State private var paletteName = ""
     @AppStorage("colorPanelMode") private var modeRaw = ColorPanelMode.disc.rawValue
     @AppStorage("harmonyKind") private var harmonyRaw = HarmonyKind.complementary.rawValue
     @State private var hsba = HSBA(h: 0, s: 0, b: 0)
@@ -485,7 +488,7 @@ struct ColorPanel: View {
             Text(name).font(.subheadline.weight(.semibold)).frame(width: 18)
             Slider(value: value, in: range)
                 .accessibilityLabel(id ?? name)
-            Text("\(Int(value.wrappedValue.rounded()))\(unit)")
+            ExactValue(title: id ?? name, value: value, range: range, suffix: unit)
                 .font(.caption.monospacedDigit())
                 .frame(width: 46, alignment: .trailing)
         }
@@ -515,6 +518,17 @@ struct ColorPanel: View {
                 paletteView(palette, editable: false)
             }
         }
+        .alert("Rename Palette", isPresented: $renamingPalette) {
+            TextField("Name", text: $paletteName)
+            Button("Save") {
+                let clean = paletteName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty, let i = store.palettes.firstIndex(where: { $0.id == renameID }) {
+                    store.palettes[i].name = clean
+                }
+                renameID = nil
+            }
+            Button("Cancel", role: .cancel) { renameID = nil }
+        }
     }
 
     private func paletteView(_ palette: ColorPalette, editable: Bool) -> some View {
@@ -523,6 +537,13 @@ struct ColorPanel: View {
                 Text(palette.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
                 Spacer()
                 if editable {
+                    Button {
+                        paletteName = palette.name
+                        renameID = palette.id
+                        renamingPalette = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }.accessibilityLabel("Rename palette")
                     Button {
                         if let i = store.palettes.firstIndex(where: { $0.id == palette.id }) {
                             let hex = hsba.uiColor.hexString

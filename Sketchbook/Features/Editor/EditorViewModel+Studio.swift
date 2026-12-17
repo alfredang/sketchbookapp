@@ -181,7 +181,10 @@ enum TextRenderer {
         format.opaque = false
         let block = blockSize(info, canvasSize: canvasSize)
         let origin = CGPoint(x: info.centerX - block.width / 2, y: info.centerY - block.height / 2)
-        return UIGraphicsImageRenderer(size: canvasSize, format: format).image { _ in
+        return UIGraphicsImageRenderer(size: canvasSize, format: format).image { context in
+            context.cgContext.translateBy(x: info.centerX, y: info.centerY)
+            context.cgContext.rotate(by: CGFloat(info.rotation ?? 0))
+            context.cgContext.translateBy(x: -info.centerX, y: -info.centerY)
             NSAttributedString(string: info.string, attributes: attributes(info))
                 .draw(with: CGRect(origin: origin, size: block),
                       options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)

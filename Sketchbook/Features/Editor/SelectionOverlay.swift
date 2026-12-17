@@ -292,7 +292,7 @@ struct SelectionBar: View {
         .overlay(Capsule().stroke(Theme.ink.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 60)
+        .padding(.horizontal, 8)
         .padding(.top, 10)
     }
 

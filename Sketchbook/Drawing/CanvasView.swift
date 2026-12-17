@@ -12,7 +12,7 @@ final class CanvasHandle: ObservableObject {
     /// Reset pinch-zoom back to the fit-to-screen scale.
     func resetZoom() {
         guard let canvas else { return }
-        canvas.setZoomScale(canvas.minimumZoomScale, animated: true)
+        canvas.setZoomScale(canvas.minimumZoomScale / CanvasView.thumbnailScale, animated: true)
     }
 }
 
@@ -38,7 +38,9 @@ final class FittingCanvasView: PKCanvasView {
 ///   images can be transformed to match (otherwise only the active layer's
 ///   ink zooms and strokes appear "in the wrong place" next to other layers).
 struct CanvasView: UIViewRepresentable {
+    static let thumbnailScale: CGFloat = 0.25
     @Binding var drawing: PKDrawing
+    var drawingActivity: (Bool) -> Void = { _ in }
     var tool: PKTool
     var isRulerActive: Bool
     var pencilOnly: Bool
@@ -175,6 +177,7 @@ struct CanvasView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
+        canvas.delegate = nil
         coordinator.tearDown()
     }
 
@@ -474,18 +477,18 @@ struct CanvasView: UIViewRepresentable {
             let fit = min(bounds.width / cs.width, bounds.height / cs.height)
             guard fit > 0, fit.isFinite else { return }
 
-            let wasAtFit = lastFit > 0 && canvas.zoomScale <= lastFit * 1.02
+            let wasAtFit = lastFit > 0 && abs(canvas.zoomScale - lastFit) <= lastFit * 0.02
             let fitChanged = abs(fit - lastFit) > 0.0001
 
             // Pinch-to-zoom is handled by PencilKit's own scroll-view zoom
             // (from the fit scale up to 5× of it, and at least 3 screen points
             // per canvas pixel so large canvases still zoom in for detail).
-            // `fit` is the zoomed-out baseline.
-            canvas.minimumZoomScale = fit
+            // Permit a quarter-size thumbnail while keeping fit as the reset target.
+            canvas.minimumZoomScale = fit * CanvasView.thumbnailScale
             canvas.maximumZoomScale = max(fit * 5, 3)
             lastFit = fit
 
-            if !didInitialZoom || (fitChanged && wasAtFit) || canvas.zoomScale < fit {
+            if !didInitialZoom || (fitChanged && wasAtFit) {
                 // First layout, or the visible area resized while the user sat
                 // at the fit scale (panel expand/collapse, rotation): follow the
                 // new fit. Shrinking must re-fit too — previously only growth
@@ -505,6 +508,10 @@ struct CanvasView: UIViewRepresentable {
 
         func reportViewport(_ scrollView: UIScrollView) {
             let zoom = scrollView.zoomScale
+            let x = max(0, (scrollView.bounds.width - parent.canvasSize.width * zoom) / 2)
+            let y = max(0, (scrollView.bounds.height - parent.canvasSize.height * zoom) / 2)
+            let inset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+            if scrollView.contentInset != inset { scrollView.contentInset = inset }
             let offset = scrollView.contentOffset
             let change = parent.onViewportChange
             // Defer: these fire during layout/updateUIView, and publishing
@@ -532,7 +539,7 @@ struct CanvasView: UIViewRepresentable {
             // Page pulls only at the fit scale — while zoomed in, panning past an
             // edge is navigation within the page, never a page flip.
             guard !pullFired, !isDrawing,
-                  scrollView.zoomScale <= scrollView.minimumZoomScale * 1.02 else { return }
+                  abs(scrollView.zoomScale - lastFit) <= lastFit * 0.02 else { return }
             let bottomOverscroll = scrollView.contentOffset.y + scrollView.bounds.height
                 - max(scrollView.contentSize.height, scrollView.bounds.height)
             let topOverscroll = -(scrollView.contentOffset.y + scrollView.contentInset.top)
@@ -549,6 +556,7 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = true
+            parent.drawingActivity(true)
             if capture?.isTracking == true, sessionPipeline != nil {
                 sessionToolBegan = true
                 liveDirty = true
@@ -561,6 +569,7 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             isDrawing = false
+            parent.drawingActivity(false)
             pendingToolStrokes += 1
             toolUpDate = Date()
             // PencilKit ended the stroke while the touch goes on (it became a

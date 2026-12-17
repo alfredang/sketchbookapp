@@ -22,13 +22,14 @@ enum PerspectiveGuide: String, CaseIterable, Identifiable {
 struct PerspectiveGuides: View {
     let guide: PerspectiveGuide
     let size: CGSize
+    var layout = GuideLayout()
 
     var body: some View {
         Canvas { ctx, sz in
             guard guide != .off else { return }
             let color = Color(red: 0.18, green: 0.55, blue: 0.78).opacity(0.35)
             let thin = StrokeStyle(lineWidth: 1)
-            let horizonY = sz.height * 0.45
+            let horizonY = sz.height * layout.horizon
 
             func ray(from vp: CGPoint, count: Int) {
                 var path = Path()
@@ -47,16 +48,16 @@ struct PerspectiveGuides: View {
             case .off: break
             case .onePoint:
                 line(CGPoint(x: 0, y: horizonY), CGPoint(x: sz.width, y: horizonY))
-                ray(from: CGPoint(x: sz.width / 2, y: horizonY), count: 24)
+                ray(from: CGPoint(x: sz.width * layout.single, y: horizonY), count: 24)
             case .twoPoint:
                 line(CGPoint(x: 0, y: horizonY), CGPoint(x: sz.width, y: horizonY))
-                ray(from: CGPoint(x: sz.width * 0.05, y: horizonY), count: 18)
-                ray(from: CGPoint(x: sz.width * 0.95, y: horizonY), count: 18)
+                ray(from: CGPoint(x: sz.width * layout.left, y: horizonY), count: 18)
+                ray(from: CGPoint(x: sz.width * layout.right, y: horizonY), count: 18)
             case .threePoint:
                 line(CGPoint(x: 0, y: horizonY), CGPoint(x: sz.width, y: horizonY))
-                ray(from: CGPoint(x: sz.width * 0.05, y: horizonY), count: 16)
-                ray(from: CGPoint(x: sz.width * 0.95, y: horizonY), count: 16)
-                ray(from: CGPoint(x: sz.width / 2, y: sz.height * 1.15), count: 16)
+                ray(from: CGPoint(x: sz.width * layout.left, y: horizonY), count: 16)
+                ray(from: CGPoint(x: sz.width * layout.right, y: horizonY), count: 16)
+                ray(from: CGPoint(x: sz.width * layout.third.x, y: sz.height * layout.third.y), count: 16)
             case .isometric:
                 drawIsometric(ctx, sz, color: color)
             case .grid:

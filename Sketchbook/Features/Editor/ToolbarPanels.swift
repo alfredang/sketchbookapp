@@ -336,6 +336,7 @@ struct LayersPanel: View {
     /// When embedded in the iPad side panel we don't take the full title size.
     var embedded = false
     @Environment(\.dismiss) private var dismiss
+    @State private var batchTransform = false
     @State private var groupingIndex: Int?
     @State private var newGroupName = ""
     @State private var renamingIndex: Int?
@@ -372,6 +373,9 @@ struct LayersPanel: View {
                     }
                 }
 
+                if vm.document.layers.count > 1 {
+                    Button("Transform Multiple Layers…") { vm.commitPendingShape(); vm.commitSelection(); batchTransform = true }
+                }
                 Section("Layers") {
                     ForEach(Array(vm.document.layers.enumerated()), id: \.element.id) { idx, layer in
                         LayerRow(vm: vm, index: idx, layer: layer,
@@ -417,6 +421,7 @@ struct LayersPanel: View {
                         .disabled(!vm.canAddLayer)
                 }
             }
+            .sheet(isPresented: $batchTransform) { LayerBatchView(vm: vm) }
             .sheet(item: $optionsFor) { target in
                 LayerOptionsSheet(vm: vm, index: target.index)
                     .presentationDetents([.large])
@@ -558,6 +563,16 @@ struct LayerRow: View {
                 Button { vm.clearLayer(index) } label: { Label("Clear", systemImage: "eraser") }
                 Button { vm.setActiveLayer(index) } label: { Label("Select", systemImage: "hand.tap") }
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
+                Menu("Arrange") {
+                    Button("Bring to Front") { vm.moveLayer(from: IndexSet(integer: index), to: vm.document.layers.count) }
+                        .disabled(index == vm.document.layers.count - 1)
+                    Button("Bring Forward") { vm.moveLayer(from: IndexSet(integer: index), to: index + 2) }
+                        .disabled(index == vm.document.layers.count - 1)
+                    Button("Send Backward") { vm.moveLayer(from: IndexSet(integer: index), to: index - 1) }
+                        .disabled(index == 0)
+                    Button("Send to Back") { vm.moveLayer(from: IndexSet(integer: index), to: 0) }
+                        .disabled(index == 0)
+                }
                 Button(action: onGroup) { Label("Move to Group…", systemImage: "folder.badge.plus") }
                 if layer.groupName != nil {
                     Button { vm.setGroup(at: index, to: nil) } label: { Label("Ungroup", systemImage: "folder.badge.minus") }
@@ -566,12 +581,16 @@ struct LayerRow: View {
                     Label(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock")
                 }
                 Menu {
+                    Button(action: onOptions) {
+                        let percent = Int((layer.opacity * 100).rounded())
+                        Label("Custom… (\(percent)%)", systemImage: [25, 50, 75, 100].contains(percent) ? "slider.horizontal.3" : "checkmark")
+                    }
                     ForEach([1.0, 0.75, 0.5, 0.25], id: \.self) { value in
                         Button {
-                            vm.document.layers[index].opacity = value
+                            vm.setLayerOpacity(index, value, snapshotFirst: true)
                         } label: {
                             Label("\(Int(value * 100))%",
-                                  systemImage: abs(layer.opacity - value) < 0.01 ? "checkmark" : "circle.lefthalf.filled")
+                                  systemImage: (layer.opacity * 100).rounded() == value * 100 ? "checkmark" : "circle.lefthalf.filled")
                         }
                     }
                 } label: {
@@ -620,7 +639,10 @@ struct LayerOptionsSheet: View {
                                 editingOpacity = editing
                             }
                             .onChange(of: opacity) { _, v in vm.setLayerOpacity(index, v) }
-                            Text(opacity >= 0.995 ? "Max" : "\(Int(opacity * 100))%")
+                            ExactValue(title: "Opacity", value: Binding(get: { opacity * 100 }, set: {
+                                vm.snapshot()
+                                opacity = $0 / 100
+                            }), range: 0...100, suffix: "%")
                                 .font(.subheadline.monospacedDigit())
                                 .frame(width: 44, alignment: .trailing)
                         }

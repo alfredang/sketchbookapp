@@ -31,6 +31,26 @@ final class CanvasSizeUITests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    func testTypingDimensionsKeepsFocus() {
+        let app = launch()
+        openNewSketch(app)
+        element(app, "customCanvas").tap()
+        for (id, digits) in [("customWidth", "2560"), ("customHeight", "1440"),
+                             ("customWidth", "2300"), ("customHeight", "3000")] {
+            let field = element(app, id)
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10))
+            for digit in digits {
+                field.typeText(String(digit))
+                usleep(150_000)
+            }
+            XCTAssertEqual(field.value as? String, digits)
+        }
+        commit(app)
+        XCTAssertTrue(element(app, "customSummary").label.contains("2300 × 3000"))
+    }
+
     /// Commits the number being typed (the keyboard's Done button).
     private func commit(_ app: XCUIApplication) {
         let done = app.buttons["customKeyboardDone"].firstMatch

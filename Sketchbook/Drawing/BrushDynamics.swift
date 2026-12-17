@@ -42,6 +42,22 @@ extension PKInk {
 }
 
 extension PKStroke {
+    /// Expand nib dimensions without moving the stroke path. Captured samples
+    /// carry force separately, while PencilKit fallback points already reflect it.
+    func broadened(by factor: CGFloat, respondToPressure: Bool = false) -> PKStroke {
+        let points = path.map { point -> PKStrokePoint in
+            let pressure = respondToPressure ? 0.45 + 0.55 * min(1, max(0, point.force)) : 1
+            let k = 1 + (factor - 1) * pressure
+            let size = CGSize(width: point.size.width * k, height: point.size.height * k)
+            return PKStrokePoint(location: point.location, timeOffset: point.timeOffset,
+                                 size: size, opacity: point.opacity, force: point.force,
+                                 azimuth: point.azimuth, altitude: point.altitude,
+                                 secondaryScale: point.secondaryScale / k)
+        }
+        return PKStroke.rebuilt(ink: ink, points: points, creationDate: path.creationDate,
+                                transform: transform, mask: mask)
+    }
+
     /// Width and opacity factors that make a stroke built from NEW points of a
     /// textured ink (pencil / crayon / watercolor) cover the same area as the
     /// stroke PencilKit drew. Measured with the DEBUG probe: a rebuilt copy

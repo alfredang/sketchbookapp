@@ -99,6 +99,23 @@ struct BrushType: Identifiable, Hashable {
         return PKInkingTool(inkType, color: color.multiplyingAlpha(alpha), width: mapped)
     }
 
+    /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
+    /// Honour per-brush limits even if the sidebar is at maximum.
+    func broadScale(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
+        guard !isStamp else { return 1 }
+        let t = max(0, min(1, (width - 1) / 59))
+        let a = CGFloat(min(settings.sizeMin, settings.sizeMax))
+        let b = CGFloat(max(settings.sizeMin, settings.sizeMax))
+        let ramp = max(0, (a + (b - a) * t - 0.65) / 0.35)
+        let extra: CGFloat
+        switch category {
+        case .airbrushing: extra = 5
+        case .sketching, .charcoals, .painting: extra = 3
+        default: extra = 1
+        }
+        return 1 + extra * ramp * ramp
+    }
+
     /// The brush's size limits in points, kept inside the ink's valid range
     /// (PencilKit silently clamps widths outside it).
     var nativeSizeRange: ClosedRange<CGFloat> {

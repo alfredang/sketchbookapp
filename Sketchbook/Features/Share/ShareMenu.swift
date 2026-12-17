@@ -15,6 +15,7 @@ struct ShareJob: Identifiable {
 struct ShareMenuButton: View {
     @ObservedObject var vm: EditorViewModel
     @State private var job: ShareJob?
+    @State private var showSheetBuilder = false
 
     var body: some View {
         Menu {
@@ -31,6 +32,11 @@ struct ShareMenuButton: View {
                     Button { start(f, .sheet) } label: { Label(f.title, systemImage: f.systemImage) }
                 }
             }
+            Button {
+                vm.commitPendingShape()
+                vm.commitSelection()
+                showSheetBuilder = true
+            } label: { Label("Contact Sheet", systemImage: "rectangle.grid.3x1") }
             Section("Share Video") {
                 ForEach([ShareFormat.timelapse30, .timelapseFull]) { f in
                     Button { start(f, .sheet) } label: { Label(f.title, systemImage: f.systemImage) }
@@ -44,6 +50,7 @@ struct ShareMenuButton: View {
         .help("Share")
         .accessibilityLabel("Share")
         .accessibilityIdentifier("shareMenu")
+        .sheet(isPresented: $showSheetBuilder) { ContactSheetBuilder(document: vm.document) }
         .sheet(item: $job) { job in
             ShareFlowSheet(job: job)
         }
