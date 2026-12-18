@@ -1,6 +1,8 @@
 # Sketchbook Studio change requests
 
-## Implemented locally, awaiting iPad testing
+## Implemented, awaiting iPad testing
+
+Tick each item after verifying it on the device.
 
 - [ ] (#27) Add Redo immediately to the right of Undo in the iPad’s top toolbar. Keep both available when the brush toolbar is hidden. Verify that Redo restores the last undone action.
 
@@ -11,3 +13,19 @@
 - [ ] (#30) Add an Eyedropper beside the hex code in every Colour panel mode. Verify that sampling updates the swatch, hex code and recent colours, and that tapping the active button cancels sampling on iPad.
 
 - [ ] (#31) Highlight the active base colour across Classic and Studio brushes. Check the current swatch, Recent, Harmony, palettes and fill swatches. Verify that opacity and multicolour effects leave the selected base colour highlighted.
+
+- [ ] (#32) Increase the maximum nominal diameter by 25%, easing in over the top fifth of the full range. Compare Wet Blend at sizes 20, 48 and 60 at the same zoom and pressure.
+
+- [ ] (#33) Offer Full ink opacity in Brush Settings for presets with reduced opacity. Check that Wet Blend keeps its original 60% multiplier by default and that enabling the option bypasses it while retaining texture and slider control.
+
+- [ ] (#34) Scale the Brush Settings preview with size and opacity. Verify that the diameter label follows the current settings. Library thumbnails remain reference samples.
+
+- [ ] (#35) Apply minimum and maximum size settings to all 77 stamp brushes. Check that setting both limits to the same value fixes the size across the slider.
+
+- [ ] (#36) Use the same stamp diameter for the sidebar and the canvas. Check Studio stamps at different zoom levels. Individual particles can vary with jitter and scatter.
+
+## Device testing
+
+- [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at sizes 1, 30 and 60 with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.
+
+The CSV records preset parameters and requested sizes before PencilKit limits. Rendered widths and pressure response require device measurements.

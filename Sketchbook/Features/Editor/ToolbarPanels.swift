@@ -272,13 +272,15 @@ struct BrushStrokePreview: View {
     let brush: BrushType
     var color: Color
     var settings: BrushSettings? = nil
+    var diameter: CGFloat? = nil
 
     var body: some View {
         GeometryReader { geo in
             Image(uiImage: BrushPreviewRenderer.image(for: brush, color: UIColor(color),
                                                       size: CGSize(width: max(geo.size.width, 40),
                                                                    height: max(geo.size.height, 20)),
-                                                      settings: settings))
+                                                      settings: settings,
+                                                      pointWidth: diameter.map { 32 * $0 / (32 + $0) }))
                 .resizable()
                 .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -296,11 +298,11 @@ enum BrushPreviewRenderer {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         var key = "\(brush.rawValue)|\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255))|\(Int(size.width))x\(Int(size.height))"
-        if let settings, let data = try? JSONEncoder().encode(settings) {
-            key += "|" + data.base64EncodedString()
-        }
+        // Only static library thumbnails are cached. Slider changes otherwise
+        // keep an image for every intermediate size and opacity.
+        key += "|a\(a)"
         if let pointWidth { key += "|w\(pointWidth)" }
-        if let img = cache[key] { return img }
+        if settings == nil, let img = cache[key] { return img }
 
         // Squiggle across the cell (in preview points), drawn like a hand:
         // firm and slow on the downstroke, light and quick on the upstroke,
@@ -317,8 +319,8 @@ enum BrushPreviewRenderer {
             var particles: [StampParticle] = []
             var prev: CGPoint?
             for p in pts {
-                let new = StampEngine.scatter(style, from: prev, to: p, brushSize: max(width * 1.4, 16),
-                                              color: color.multiplyingAlpha(brush.opacity * CGFloat(settings?.opacity ?? 1)))
+                let new = StampEngine.scatter(style, from: prev, to: p, brushSize: pointWidth ?? max(width * 1.4, 16),
+                                              color: color.multiplyingAlpha(brush.inkOpacity(settings)))
                 // Like the live brush: only advance once a burst was emitted.
                 if !new.isEmpty || prev == nil { prev = p }
                 particles += new
@@ -326,9 +328,7 @@ enum BrushPreviewRenderer {
             strokes = StampEngine.strokes(for: particles)
         } else {
             let effective = settings ?? BrushSettings.defaults(for: brush)
-            let ink = brush.tool(color: color, width: 20, settings: {
-                var s = effective; s.sizeMin = 0.3; s.sizeMax = 0.3; return s   // preview width is fixed
-            }()).ink
+            let ink = brush.tool(color: color, width: 20, settings: effective).ink
             // Preview width follows the brush's own size range, so a hairline
             // pen previews thin and a bold one thick.
             let native = brush.nativeSizeRange
@@ -344,7 +344,8 @@ enum BrushPreviewRenderer {
                 }
                 return PKStrokePoint(location: p, timeOffset: time,
                                      size: CGSize(width: width, height: width),
-                                     opacity: 1, force: pressure * 2, azimuth: .pi / 4, altitude: .pi / 3)
+                                     opacity: 1, force: pressure * 2, azimuth: .pi / 4, altitude: .pi / 3,
+                                     secondaryScale: 1 / max(width, 0.1))
             }
             var stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
             stroke = BrushDynamicsEngine.apply(stroke, effective.dynamics(for: brush), taper: effective.taper)
@@ -354,7 +355,7 @@ enum BrushPreviewRenderer {
         let img = LayerCompositor.renderDrawing(PKDrawing(strokes: strokes),
                                                 rect: CGRect(origin: .zero, size: size),
                                                 scale: UIScreen.main.scale)
-        cache[key] = img
+        if settings == nil { cache[key] = img }
         return img
     }
 }

@@ -368,7 +368,7 @@ final class EditorViewModel: ObservableObject {
     }
 
     var brushDiameter: CGFloat {
-        if activeBrush.isStamp { return activeBrushSize * 0.9 }
+        if activeBrush.isStamp { return activeBrush.stampDiameter(activeBrushSize, settings: activeBrushSettings) }
         guard let tool = currentTool as? PKInkingTool else { return eraseWidth }
         let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
         return base * activeBrush.broadScale(activeBrushSize, settings: activeBrushSettings)
@@ -1144,13 +1144,10 @@ final class EditorViewModel: ObservableObject {
               particles.count < StampEngine.maxParticlesPerStroke else { return }
         // Particle eraser: the preview reveals the layers beneath.
         if isBrushErasing, lastSprinklePoint == nil { stampEraseBackdrop = eraseBackdrop() }
-        // Studio presets give the stamp width at slider size 20. Classic
-        // stamps retain their original scale.
-        let presetScale: CGFloat = activeBrush.id.hasPrefix("studio.") ? activeBrush.defaultWidth / 20 : 1
-        let brushSize = activeBrushSize * presetScale / max(displayScale, 0.0001) * 0.9
+        let brushSize = brushDiameter / max(displayScale, 0.0001)
         let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
                                       brushSize: brushSize,
-                                      color: activeInkColor.multiplyingAlpha(activeBrush.opacity * CGFloat(settings.opacity)))
+                                      color: activeInkColor.multiplyingAlpha(activeBrush.inkOpacity(settings)))
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
         particles.append(contentsOf: StampEngine.prepared(new, pixelScale: displayScale * UIScreen.main.scale))

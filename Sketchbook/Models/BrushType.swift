@@ -78,15 +78,11 @@ struct BrushType: Identifiable, Hashable {
         classic.filter { $0.category == category }
     }
 
-    func tool(color: UIColor, width uiWidth: CGFloat, settings: BrushSettings? = nil) -> PKInkingTool {
-        // Map the slider's nominal size onto THIS ink's valid width range.
-        // PencilKit clamps a width to each ink type's own range internally, so an
-        // ink with a narrow range — e.g. .pencil caps at 16pt, .monoline at 4pt —
-        // ignores larger slider values and appears not to respond to size.
-        // Brush Settings can narrow the range (size min/max) and scale opacity.
-        // Each brush has its OWN size limits (Procreate "Max / Min Size"), so at
-        // one slider value a Technical Pen is a hairline and a Brush Pen bold.
-        let valid = nativeSizeRange
+    func inkOpacity(_ settings: BrushSettings?) -> CGFloat {
+        (settings?.useFullInkOpacity == true ? 1 : opacity) * CGFloat(settings?.opacity ?? 1)
+    }
+
+    private func sizeFraction(_ uiWidth: CGFloat, _ settings: BrushSettings?) -> CGFloat {
         let lo = BrushType.sizeRange.lowerBound, hi = BrushType.sizeRange.upperBound
         var t = max(0, min(1, (uiWidth - lo) / (hi - lo)))
         if let settings {
@@ -94,26 +90,44 @@ struct BrushType: Identifiable, Hashable {
             let b = CGFloat(max(settings.sizeMin, settings.sizeMax))
             t = a + t * (b - a)
         }
+        return min(1, max(0, t))
+    }
+
+    // Leave fine and medium strokes unchanged. Ease into 25% extra
+    // diameter over the top fifth of each brush's full range.
+    private func upperSizeBoost(_ t: CGFloat) -> CGFloat {
+        let ramp = max(0, (t - 0.8) / 0.2)
+        return 1 + 0.25 * ramp * ramp
+    }
+
+    func stampDiameter(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
+        let t = sizeFraction(width, settings)
+        let range = BrushType.sizeRange
+        let size = range.lowerBound + t * (range.upperBound - range.lowerBound)
+        let scale: CGFloat = id.hasPrefix("studio.") ? defaultWidth / 20 : 1
+        return size * 0.9 * scale * upperSizeBoost(t)
+    }
+
+    func tool(color: UIColor, width uiWidth: CGFloat, settings: BrushSettings? = nil) -> PKInkingTool {
+        let valid = nativeSizeRange
+        let t = sizeFraction(uiWidth, settings)
         let mapped = valid.lowerBound + t * (valid.upperBound - valid.lowerBound)
-        let alpha = opacity * CGFloat(settings?.opacity ?? 1)
-        return PKInkingTool(inkType, color: color.multiplyingAlpha(alpha), width: mapped)
+        return PKInkingTool(inkType, color: color.multiplyingAlpha(inkOpacity(settings)), width: mapped)
     }
 
     /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
     /// Honour per-brush limits even if the sidebar is at maximum.
     func broadScale(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
         guard !isStamp else { return 1 }
-        let t = max(0, min(1, (width - 1) / 59))
-        let a = CGFloat(min(settings.sizeMin, settings.sizeMax))
-        let b = CGFloat(max(settings.sizeMin, settings.sizeMax))
-        let ramp = max(0, (a + (b - a) * t - 0.65) / 0.35)
+        let t = sizeFraction(width, settings)
+        let ramp = max(0, (t - 0.65) / 0.35)
         let extra: CGFloat
         switch category {
         case .airbrushing: extra = 5
         case .sketching, .charcoals, .painting: extra = 3
         default: extra = 1
         }
-        return 1 + extra * ramp * ramp
+        return (1 + extra * ramp * ramp) * upperSizeBoost(t)
     }
 
     /// The brush's size limits in points, kept inside the ink's valid range

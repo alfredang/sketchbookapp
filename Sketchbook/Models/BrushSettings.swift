@@ -11,6 +11,8 @@ struct BrushSettings: Codable, Equatable {
     var sizeMax: Double = 1
     /// Multiplied into the ink colour's alpha.
     var opacity: Double = 1
+    /// Optional so settings saved before this option still decode.
+    var useFullInkOpacity: Bool?
     /// Stroke Smoothing, 0…1 — applied to finished strokes.
     var smoothing: Double = 0.15
     /// Thin the start and end of each stroke, 0…1.

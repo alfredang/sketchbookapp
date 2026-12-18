@@ -18,15 +18,25 @@ struct BrushSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    BrushStrokePreview(brush: brush, color: Theme.ink, settings: settings)
+                    BrushStrokePreview(brush: brush, color: Theme.ink.opacity(Double(vm.activeInkColor.cgColor.alpha)),
+                                       settings: settings, diameter: vm.brushDiameter)
                         .frame(height: 56)
                         .accessibilityLabel("Brush preview")
+                    Text("Scaled preview · Approx. \(Int(vm.brushDiameter.rounded())) \(brush.isStamp ? "pt" : "px") at current size")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Size") {
                     sliderRow("Minimum size", value: $settings.sizeMin, range: 0...1)
                     sliderRow("Maximum size", value: $settings.sizeMax, range: 0...1)
                 }
                 Section("Stroke") {
+                    if brush.opacity < 1 {
+                        Toggle("Full ink opacity", isOn: Binding(
+                            get: { settings.useFullInkOpacity == true },
+                            set: { settings.useFullInkOpacity = $0 ? true : nil }))
+                        Text("Bypass the preset’s \(Int((brush.opacity * 100).rounded()))% opacity. Texture, pressure and the opacity sliders still affect the stroke.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     sliderRow("Opacity", value: $settings.opacity, range: 0.05...1)
                     if appDrawn {
                         sliderRow("Stroke Smoothing", value: $settings.smoothing, range: 0...1)
