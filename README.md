@@ -15,7 +15,7 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 
 | Feature | How it works |
 |---------|--------------|
-| ✏️ **Brush library** | ~170 brushes in 20 categories (Sparkles, Sketching, Inking, Painting, Airbrushing, Spray Paints, Textures, Elements, Luminance, Water, Retro …) — particle brushes (stars, hearts, glitter, snow, leaves), glow / neon / rainbow / bristle effects, each with a live stroke preview |
+| ✏️ **Brush library** | 335 presets with stroke previews. Classic keeps 155 brushes and Studio adds 180 original presets in 18 sets for drawing and erasing. |
 | 🖋️ **Brush dynamics** | Every brush has its own size range and response to **Apple Pencil pressure** and **stroke speed** (plus jitter, taper and StreamLine), so Studio Pen, Gel Pen, Brush Pen, Technical Pen, Monoline and Fountain Pen each draw a distinct line |
 | 📺 **Cast to Screen** | Scan the QR code on a Mac or PC running Sketchbook Cast and every stroke shows on the big screen as you draw: made for trainers and classrooms. Get the screen app for [Mac](https://github.com/alfredang/sketchbook-cast/releases/latest/download/Sketchbook-Cast-mac.dmg) or [Windows](https://github.com/alfredang/sketchbook-cast/releases/latest/download/Sketchbook-Cast-Setup.exe), or use the [web viewer](https://alfredang.github.io/sketchbook-cast/) |
 | ✍️ **Pressure and Smoothing** | Procreate-style Apple Pencil pressure curve (up to 6 points), Stabilization, Motion Filtering + Expression and Pressure Smoothing; strokes render live, so what you draw is what you keep |
@@ -32,10 +32,10 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 📏 **Size & opacity** | Labelled Size / Opacity sidebar on the canvas edge with a live size and opacity preview and an Eyedropper button; iPad top bar has a brush size menu with presets |
 | 🎨 **Colour panel** | Procreate-style **Disc** (hue ring around a round saturation / brightness disc), Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
-| 🧽 **Eraser** | Standard bitmap eraser, or erase with any library brush (airbrush, pencil, charcoal, spray can…) with its own size and opacity, like Procreate; brush erasing works on fills and photos too |
+| 🧽 **Eraser** | Hold Eraser to use the current drawing brush with independent eraser size and opacity. Tap the active eraser to choose a library brush or Standard Eraser. Brush erasing also works on fills and photos. |
 | 👆 **Smudge** | Drag paint around like a wet finger, with adjustable size and strength (soft blend to full pull); one undo step per stroke |
 | 🪢 **Selection & Transform** | Freehand / Rectangle / Ellipse selection with Invert; move, scale, rotate; Freeform / Uniform / Distort, flip, rotate 45° |
-| ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits. Top-bar Undo on iPad, two-finger tap (or one-finger double-tap when finger drawing is off) to undo, three-finger tap to redo, and Apple Pencil double-tap to undo (or switch to the eraser) |
+| ↩️ **Undo / Redo** | Unified document timeline — strokes, fills, shapes, adjustments, page & layer edits. Top-bar Undo and Redo on iPad, two-finger tap (or one-finger double-tap when finger drawing is off) to undo, three-finger tap to redo, and Apple Pencil double-tap to undo (or switch to the eraser) |
 | 🎚️ **Adjustments** | Live preview (hold to compare): HSB, Colour Balance, Curves, Gradient Map, Gradient Fill, Gaussian / Motion / Perspective Blur, Noise (Grain / Clouds / Billows / Ridges), Sharpen, Bloom, Glitch, Halftone, Chromatic Aberration, Liquify (Twirl / Pinch / Expand / Crystals / Vortex), Clone — each with a one-line description |
 | 🌈 **Gradient library** | 16 built-in gradients plus your own: tap the bar to add colour points, drag to move them, save to the library; used by Gradient Map and Gradient Fill (linear / radial / angular) |
 | 📤 **Share** | Post the artwork or a time-lapse video to **Instagram**, or share PNG, JPEG, a PDF of all pages, or a 30 s / full-length time-lapse MP4 |

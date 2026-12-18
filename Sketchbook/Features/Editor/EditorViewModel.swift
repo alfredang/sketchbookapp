@@ -1144,10 +1144,13 @@ final class EditorViewModel: ObservableObject {
               particles.count < StampEngine.maxParticlesPerStroke else { return }
         // Particle eraser: the preview reveals the layers beneath.
         if isBrushErasing, lastSprinklePoint == nil { stampEraseBackdrop = eraseBackdrop() }
-        let brushSize = activeBrushSize / max(displayScale, 0.0001) * 0.9
+        // Studio presets give the stamp width at slider size 20. Classic
+        // stamps retain their original scale.
+        let presetScale: CGFloat = activeBrush.id.hasPrefix("studio.") ? activeBrush.defaultWidth / 20 : 1
+        let brushSize = activeBrushSize * presetScale / max(displayScale, 0.0001) * 0.9
         let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
                                       brushSize: brushSize,
-                                      color: activeInkColor.multiplyingAlpha(CGFloat(settings.opacity)))
+                                      color: activeInkColor.multiplyingAlpha(activeBrush.opacity * CGFloat(settings.opacity)))
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
         particles.append(contentsOf: StampEngine.prepared(new, pixelScale: displayScale * UIScreen.main.scale))

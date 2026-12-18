@@ -34,6 +34,36 @@ final class EraserBrushUITests: XCTestCase {
         usleep(400_000)
     }
 
+    func testStudioBrushHistoryAndHoldToErase() throws {
+        let app = launchNewSketch()
+        let undo = app.buttons["topUndo"].firstMatch
+        guard undo.waitForExistence(timeout: 3) else {
+            throw XCTSkip("Requires the regular-width iPad toolbar")
+        }
+        let redo = app.buttons["topRedo"].firstMatch
+        XCTAssertTrue(redo.exists)
+        XCTAssertGreaterThan(redo.frame.midX, undo.frame.midX)
+        let studio = app.segmentedControls.buttons["Studio"].firstMatch
+        if !studio.exists { app.buttons["Brushes"].firstMatch.tap() }
+        XCTAssertTrue(studio.waitForExistence(timeout: 3))
+        studio.tap()
+        app.buttons["Pencils brushes"].firstMatch.tap()
+        app.buttons["Lead Whisper"].firstMatch.tap()
+        drag(app, from: (0.3, 0.5), to: (0.7, 0.5))
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertTrue(redo.isEnabled)
+        redo.tap()
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertFalse(redo.isEnabled)
+        let eraser = app.buttons["Eraser"].firstMatch
+        eraser.press(forDuration: 0.8)
+        XCTAssertEqual(eraser.value as? String, "Lead Whisper")
+        eraser.tap()
+        XCTAssertTrue(app.buttons["Standard Eraser"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Lead Whisper"].firstMatch.exists)
+    }
+
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = name

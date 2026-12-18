@@ -122,6 +122,8 @@ struct ColorPickerContent: View {
                                 .frame(height: 48)
                                 .overlay(Circle().stroke(Theme.mutedInk.opacity(0.25), lineWidth: 1))
                         }
+                        .accessibilityLabel("Swatch \(hex)")
+                        .colourHighlight(UIColor(color).hexString == UIColor(vm.color).hexString, shape: Circle())
                     }
                 }
             }

@@ -117,11 +117,12 @@ enum StrokeEffects {
             return out
 
         case let .outline(inner):
-            return [stroke, rebuild(stroke, pts, color: inner, ink: stroke.ink.inkType, widthScale: 0.5)]
+            return [stroke, rebuild(stroke, pts, color: inner.multiplyingAlpha(alpha(color)),
+                                    ink: stroke.ink.inkType, widthScale: 0.5)]
 
         case let .shadow(dx, dy, a):
             let moved = pts.map { offset($0, by: CGVector(dx: dx * width, dy: dy * width)) }
-            let shade = UIColor.black.withAlphaComponent(a)
+            let shade = UIColor.black.withAlphaComponent(a * alpha(color))
             return [rebuild(stroke, moved, color: shade, ink: stroke.ink.inkType, widthScale: 1), stroke]
 
         case let .dashed(dash, gap):

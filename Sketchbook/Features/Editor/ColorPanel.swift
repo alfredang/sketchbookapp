@@ -120,6 +120,9 @@ struct ColorPanelSheet: View {
     var body: some View {
         NavigationStack {
             ColorPanel(vm: vm)
+                .onChange(of: vm.eyedropperArmed) { _, armed in
+                    if armed { dismiss() }
+                }
                 .navigationTitle("Colour")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -207,6 +210,7 @@ struct ColorPanel: View {
             HStack(spacing: 0) {
                 Rectangle().fill(initial).accessibilityLabel("Previous colour")
                 Rectangle().fill(hsba.color).accessibilityLabel("Current colour")
+                    .colourHighlight(true, shape: RoundedRectangle(cornerRadius: 8))
             }
             .frame(width: 84, height: 34)
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -215,7 +219,22 @@ struct ColorPanel: View {
                 .font(.subheadline.monospaced())
                 .foregroundStyle(Theme.ink)
                 .accessibilityIdentifier("currentColorHex")
-            Spacer()
+            Spacer(minLength: 0)
+            Button {
+                vm.toggleEyedropper()
+            } label: {
+                Image(systemName: "eyedropper")
+                    .font(.title3)
+                    .foregroundStyle(vm.eyedropperArmed ? Color.white : Theme.primary)
+                    .frame(width: 44, height: 44)
+                    .background(vm.eyedropperArmed ? Theme.primary : Theme.primary.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("colorPanelEyedropper")
+            .accessibilityLabel("Eyedropper")
+            .accessibilityValue(vm.eyedropperArmed ? "On" : "Off")
+            .accessibilityHint("Touch the canvas to pick a colour")
         }
     }
 
@@ -424,6 +443,7 @@ struct ColorPanel: View {
                         .frame(height: 40)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink.opacity(0.15)))
                         .swatchTap(i == 0 ? "Main colour" : "Harmony colour \(i)") { push(c) }
+                        .colourHighlight(i == 0, shape: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -563,6 +583,8 @@ struct ColorPanel: View {
                         .frame(height: 32)
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
                         .swatchTap("Swatch \(hex)") { set(hex: hex) }
+                        .colourHighlight(UIColor(hex: hex).hexString == UIColor(vm.color).hexString,
+                                         shape: RoundedRectangle(cornerRadius: 7))
                     .contextMenu {
                         if editable {
                             Button(role: .destructive) {
@@ -582,17 +604,21 @@ struct ColorPanel: View {
     // MARK: - Recent
 
     private var recentRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let currentHex = UIColor(vm.color).hexString
+        return VStack(alignment: .leading, spacing: 6) {
             Text("RECENT").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
             if vm.recentColors.isEmpty {
                 Text("Colours you paint with appear here.").font(.caption).foregroundStyle(Theme.mutedInk)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 0) {
                         ForEach(vm.recentColors, id: \.self) { hex in
+                            let selected = hex == currentHex
                             Circle().fill(Color(hex: hex)).frame(width: 30, height: 30)
                                 .overlay(Circle().stroke(Theme.ink.opacity(0.2)))
+                                .padding(4)
                                 .swatchTap("Recent colour \(hex)") { set(hex: hex) }
+                                .colourHighlight(selected, shape: Circle())
                         }
                     }
                 }
@@ -694,6 +720,27 @@ struct GradientSlider: View {
     }
 }
 
+
+extension View {
+    /// Mark the chosen base colour independently of brush opacity or effects.
+    func colourHighlight<S: InsettableShape>(_ selected: Bool, shape: S) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            if selected {
+                shape.strokeBorder(Theme.primary, lineWidth: 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white, Color.black)
+                    .background(Circle().fill(.white).padding(-1))
+                    .padding(1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
 
 /// Colour swatches are plain shapes with an exact tap area. (Small plain-style
 /// `Button`s laid out side by side in a grid had enlarged, overlapping hit areas

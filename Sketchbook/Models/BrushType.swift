@@ -75,7 +75,7 @@ struct BrushType: Identifiable, Hashable {
     static var allCases: [BrushType] { library }
 
     static func brushes(in category: Category) -> [BrushType] {
-        library.filter { $0.category == category }
+        classic.filter { $0.category == category }
     }
 
     func tool(color: UIColor, width uiWidth: CGFloat, settings: BrushSettings? = nil) -> PKInkingTool {
@@ -198,8 +198,10 @@ extension BrushType {
                                              perBurst: 1...4, size: 0.05...0.7, alpha: 0.8...1,
                                              rotationJitter: 0)
 
-    /// The full brush library, grouped by category (display order).
-    static let library: [BrushType] = [
+    static let library: [BrushType] = classic + StudioBrushSet.all.flatMap(\.brushes)
+
+    /// Shipped categories retain their original membership and order.
+    private static let classic: [BrushType] = [
         // ── Sparkles: particle brushes ───────────────────────────────────
         BrushType("stardust", "Stardust", .sparkles, "sparkles", ink: .marker, width: 20, stamp: .stardust),
         BrushType("starScatter", "Star Scatter", .sparkles, "star.fill", ink: .marker, width: 20, stamp: stars5),

@@ -19,7 +19,7 @@ struct FillOptionsView: View {
             if vm.fillStyle == .solid {
                 ColorPicker("Fill Color", selection: $vm.color, supportsOpacity: true)
                     .font(.subheadline.weight(.semibold))
-                swatchRow { vm.color = $0 }
+                swatchRow(selected: vm.color) { vm.color = $0 }
                 hint("Tap a shape or an enclosed area to fill it.")
             } else {
                 preview
@@ -34,7 +34,7 @@ struct FillOptionsView: View {
                         ColorPicker("To", selection: $vm.fillEndColor, supportsOpacity: true)
                     }
                     .font(.subheadline.weight(.semibold))
-                    swatchRow { vm.fillEndColor = $0 }
+                    swatchRow(selected: vm.fillEndColor) { vm.fillEndColor = $0 }
                 }
                 libraryRow
                 hint(vm.fillStyle == .linear
@@ -59,7 +59,7 @@ struct FillOptionsView: View {
             .accessibilityHidden(true)
     }
 
-    private func swatchRow(_ pick: @escaping (Color) -> Void) -> some View {
+    private func swatchRow(selected: Color, _ pick: @escaping (Color) -> Void) -> some View {
         HStack(spacing: 8) {
             ForEach(swatches, id: \.self) { hex in
                 let c = Color(hex: hex)
@@ -67,6 +67,7 @@ struct FillOptionsView: View {
                     .frame(width: 26, height: 26)
                     .overlay(Circle().stroke(Theme.mutedInk.opacity(0.3), lineWidth: 1))
                     .swatchTap(hex) { pick(c) }
+                    .colourHighlight(UIColor(selected).hexString == hex, shape: Circle())
             }
         }
     }

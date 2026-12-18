@@ -203,6 +203,7 @@ final class V18FeatureUITests: XCTestCase {
         for mode in ["Classic", "Harmony", "Palettes"] {
             app.buttons["\(mode) colour mode"].firstMatch.tap()
             sleep(1)
+            if mode == "Harmony" { XCTAssertTrue(app.buttons["Main colour"].firstMatch.isSelected) }
             shot("04-colour-\(mode.lowercased())")
         }
         // Palettes saved by earlier runs persist and push the built-in
@@ -221,6 +222,7 @@ final class V18FeatureUITests: XCTestCase {
         reveal(app, swatch)
         tapWhenHittable(app, swatch)
         sleep(1)
+        XCTAssertTrue(swatch.isSelected)
         shot("04-colour-swatch-picked")
         closeSheetIfNeeded(app)
         XCTAssertEqual(colourValue(app), "#43A047")
@@ -229,12 +231,43 @@ final class V18FeatureUITests: XCTestCase {
         // Paint with it → appears in the recent colours row.
         drag(app, from: (0.25, 0.4), to: (0.6, 0.45))
         openColourPanel(app, mode: "Value")
-        XCTAssertTrue(app.buttons["Recent colour #1E88E5"].firstMatch.waitForExistence(timeout: 3))
+        let blue = app.buttons["Recent colour #1E88E5"].firstMatch
+        XCTAssertTrue(blue.waitForExistence(timeout: 3))
+        XCTAssertTrue(blue.isSelected)
         shot("04-colour-value-recent")
         closeSheetIfNeeded(app)
     }
 
     // MARK: - 3. Eyedropper
+
+    func testColourPanelEyedropper() {
+        let app = launchNewSketch()
+        setColour(app, hex: "1E88E5")
+        let eye = app.buttons["colorPanelEyedropper"].firstMatch
+        if eye.exists {
+            app.buttons["Disc colour mode"].firstMatch.tap()
+        } else {
+            openColourPanel(app, mode: "Disc")
+        }
+        XCTAssertTrue(eye.waitForExistence(timeout: 3))
+        eye.tap()
+        sleep(1)
+        if eye.isHittable {
+            XCTAssertEqual(eye.value as? String, "On")
+            eye.tap()
+            XCTAssertEqual(eye.value as? String, "Off")
+            eye.tap()
+        }
+        sleep(1)
+        point(app, 0.5, 0.5).tap()
+        sleep(1)
+        XCTAssertEqual(colourValue(app), "#FFFFFF")
+        if eye.exists {
+            XCTAssertEqual(eye.value as? String, "Off")
+            XCTAssertEqual(app.staticTexts["currentColorHex"].firstMatch.label, "#FFFFFF")
+            XCTAssertTrue(app.buttons["Recent colour #FFFFFF"].firstMatch.isSelected)
+        }
+    }
 
     func testEyedropperSamplesCanvas() {
         let app = launchNewSketch()

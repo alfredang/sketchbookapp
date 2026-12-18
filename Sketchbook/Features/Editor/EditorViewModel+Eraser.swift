@@ -51,6 +51,7 @@ extension EditorViewModel {
             h.combine(l.isReference)
             h.combine(l.opacity)
             h.combine(l.blendMode?.rawValue)
+            h.combine(l.effects)
             h.combine(l.isClipped)
             h.combine(l.drawingData)
             h.combine(l.imageData)

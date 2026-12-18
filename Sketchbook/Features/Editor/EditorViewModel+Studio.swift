@@ -43,6 +43,16 @@ extension EditorViewModel {
 
     // MARK: - Eyedropper
 
+    func toggleEyedropper() {
+        if eyedropperArmed { eyedropperEnd(commit: false) } else { armEyedropper() }
+    }
+
+    func armEyedropper() {
+        eyedropperArmed = true
+        showToast("Touch the canvas to pick a colour")
+        Haptics.select()
+    }
+
     /// Start sampling: snapshot the composited artwork (paper included) once.
     func eyedropperBegin(at point: CGPoint) {
         let snapshotImage = LayerCompositor.composite(document, includeReference: false,

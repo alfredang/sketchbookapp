@@ -434,6 +434,9 @@ struct EditorView: View {
             iconButton("arrow.uturn.backward", label: "Undo") { vm.undo() }
                 .disabled(!vm.canUndo)
                 .accessibilityIdentifier("topUndo")
+            iconButton("arrow.uturn.forward", label: "Redo") { vm.redo() }
+                .disabled(!vm.canRedo)
+                .accessibilityIdentifier("topRedo")
         }
         iconButton("wand.and.stars", label: "Adjustments") {
             openPicker(.adjust) { showAdjustments = true }
@@ -582,7 +585,7 @@ struct EditorView: View {
 
             // Eyedropper (Procreate's modify button): tap, then touch the canvas.
             Button {
-                if vm.eyedropperArmed { vm.eyedropperArmed = false } else { armEyedropper() }
+                vm.toggleEyedropper()
             } label: {
                 Image(systemName: "eyedropper")
                     .font(.body.weight(.medium))
@@ -716,12 +719,6 @@ struct EditorView: View {
         .accessibilityIdentifier("sizeMenu")
     }
 
-    private func armEyedropper() {
-        vm.eyedropperArmed = true
-        vm.showToast("Touch the canvas to pick a colour")
-        Haptics.select()
-    }
-
     /// A toolbar icon button with a HIG-compliant 44×44 pt tap target.
     private func iconButton(_ systemName: String, label: String,
                             action: @escaping () -> Void) -> some View {
@@ -771,46 +768,41 @@ struct EditorView: View {
         .accessibilityLabel("Smudge")
     }
 
-    // Eraser — tap to select; tap again (when active) to adjust size.
-    // Eraser — tap to select; tap again (when active) for the eraser's brush
-    // library (Procreate: any brush can erase). Long-press: erase with the
-    // current brush, or go back to the Standard eraser.
+    private func tapEraser() {
+        if vm.toolMode == .erase {
+            openPicker(.brush) { showBrushes = true }
+        } else {
+            vm.toolMode = .erase
+            Haptics.select()
+        }
+    }
+
     private var eraserButton: some View {
-        Button {
-            if vm.toolMode == .erase {
-                openPicker(.brush) { showBrushes = true }
-            } else {
-                vm.toolMode = .erase
-                Haptics.select()
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: vm.eraserBrush == nil ? "eraser" : "eraser.fill")
-                if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
-            }
-            .foregroundStyle(vm.toolMode == .erase ? .white : Theme.ink)
-            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-            .background(vm.toolMode == .erase ? Theme.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        HStack(spacing: 4) {
+            Image(systemName: vm.eraserBrush == nil ? "eraser" : "eraser.fill")
+            if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
         }
-        .contextMenu {
-            Button { vm.eraseWithCurrentBrush() } label: {
-                Label("Erase with \(vm.brush.title)", systemImage: vm.brush.systemImage)
+        .foregroundStyle(vm.toolMode == .erase ? .white : Theme.ink)
+        .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+        .background(vm.toolMode == .erase ? Theme.primary : .clear,
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(Rectangle())
+        .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+            .onEnded { gesture in
+                switch gesture {
+                case .first: vm.eraseWithCurrentBrush()
+                case .second: tapEraser()
+                }
             }
-            Button { vm.selectEraserBrush(nil) } label: {
-                Label("Standard Eraser", systemImage: "eraser")
-            }
-            Button {
-                vm.toolMode = .erase
-                openPicker(.brush) { showBrushes = true }
-            } label: {
-                Label("Choose Eraser Brush…", systemImage: "paintbrush.pointed")
-            }
-        }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { tapEraser() }
+        .accessibilityAction(named: "Erase with current brush") { vm.eraseWithCurrentBrush() }
         .help("Eraser")
         .accessibilityLabel("Eraser")
         .accessibilityValue(vm.eraserBrush?.title ?? "Standard")
-        .accessibilityHint("Tap again to choose the eraser's brush")
+        .accessibilityHint("Hold to match the drawing brush. Tap again to choose an eraser.")
     }
 
     // Shapes — selects shape mode and opens the shape picker.
@@ -1041,7 +1033,7 @@ struct EditorView: View {
             Divider()
             Button {
                 showWidth = false
-                armEyedropper()
+                vm.armEyedropper()
             } label: {
                 Label("Eyedropper", systemImage: "eyedropper")
             }
@@ -1215,7 +1207,7 @@ struct EditorView: View {
                     textMoveOverlay(cs: cs, disp: disp, eff: eff, off: off)
                 }
 
-                // Eyedropper armed from the sidebar: the next touch samples.
+                // The next touch samples the canvas when the eyedropper is armed.
                 if vm.eyedropperArmed {
                     Color.clear.contentShape(Rectangle())
                         .frame(width: disp.width, height: disp.height)

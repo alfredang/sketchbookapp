@@ -28,6 +28,8 @@ struct BrushPanel: View {
 struct BrushPickerContent: View {
     @ObservedObject var vm: EditorViewModel
     @State private var category: BrushType.Category = .sparkles
+    @State private var studio = false
+    @State private var studioSet = StudioBrushSet.all[0]
     @State private var settingsFor: BrushType?
 
     /// The library is choosing the eraser's brush.
@@ -38,6 +40,12 @@ struct BrushPickerContent: View {
             if forEraser { eraserBar } else { settingsBar }
             Divider()
             if forEraser { standardEraserRow; Divider() }
+            Picker("Brush collection", selection: $studio) {
+                Text("Classic").tag(false)
+                Text("Studio").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 8).padding(.vertical, 6)
             library
         }
         .sheet(item: $settingsFor) { brush in
@@ -115,30 +123,42 @@ struct BrushPickerContent: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func categoryRow(_ title: String, icon: String, selected: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.caption).frame(width: 16)
+                Text(title).font(.caption.weight(selected ? .semibold : .regular)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(selected ? .white : Theme.ink)
+            .padding(.horizontal, 8).padding(.vertical, 9)
+            .background(selected ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .accessibilityLabel("\(title) brushes")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private var library: some View {
         HStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(BrushType.Category.allCases) { cat in
-                        Button { category = cat } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: icon(for: cat))
-                                    .font(.caption).frame(width: 16)
-                                Text(cat.rawValue)
-                                    .font(.caption.weight(category == cat ? .semibold : .regular))
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .foregroundStyle(category == cat ? .white : Theme.ink)
-                            .padding(.horizontal, 8).padding(.vertical, 9)
-                            .background(category == cat ? Theme.primary : .clear,
-                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    if studio {
+                        ForEach(StudioBrushSet.all) { group in
+                            categoryRow(group.title, icon: group.brushes.first?.systemImage ?? "paintbrush",
+                                        selected: studioSet.id == group.id) { studioSet = group }
                         }
-                        .accessibilityLabel("\(cat.rawValue) brushes")
+                    } else {
+                        ForEach(BrushType.Category.allCases) { cat in
+                            categoryRow(cat.rawValue, icon: icon(for: cat), selected: category == cat) {
+                                category = cat
+                            }
+                        }
                     }
                 }
                 .padding(6)
             }
+            .id(studio)
             .frame(width: 124)
             .background(Theme.surface.opacity(0.6))
 
@@ -147,10 +167,11 @@ struct BrushPickerContent: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     // The eraser takes the plain pencil brush (grades set a colour).
-                    ForEach(BrushType.brushes(in: category).filter { forEraser || $0 != .pencil }) { brush in
+                    let brushes = studio ? studioSet.brushes : BrushType.brushes(in: category)
+                    ForEach(brushes.filter { forEraser || $0 != .pencil }) { brush in
                         brushRow(brush)
                     }
-                    if category == .sketching && !forEraser {
+                    if !studio && category == .sketching && !forEraser {
                         Text("PENCILS").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
                             .padding(.top, 8)
                         ForEach(PencilGrade.allCases) { grade in pencilRow(grade) }
@@ -158,10 +179,17 @@ struct BrushPickerContent: View {
                 }
                 .padding(8)
             }
+            .id(studio ? studioSet.id : category.rawValue)
         }
-        .onAppear {
-            if forEraser { category = vm.eraserBrush?.category ?? .airbrushing }
-            else if vm.pencilGrade != nil { category = .sketching } else { category = vm.brush.category }
+        .onChange(of: forEraser ? vm.eraserBrush?.id : vm.brush.id, initial: true) { _, _ in
+            let active = forEraser ? vm.eraserBrush : vm.brush
+            if let active, let group = StudioBrushSet.all.first(where: { $0.brushes.contains(active) }) {
+                studioSet = group
+                studio = true
+            } else {
+                studio = false
+                category = active?.category ?? .airbrushing
+            }
         }
     }
 
@@ -290,7 +318,7 @@ enum BrushPreviewRenderer {
             var prev: CGPoint?
             for p in pts {
                 let new = StampEngine.scatter(style, from: prev, to: p, brushSize: max(width * 1.4, 16),
-                                              color: color.multiplyingAlpha(CGFloat(settings?.opacity ?? 1)))
+                                              color: color.multiplyingAlpha(brush.opacity * CGFloat(settings?.opacity ?? 1)))
                 // Like the live brush: only advance once a burst was emitted.
                 if !new.isEmpty || prev == nil { prev = p }
                 particles += new
