@@ -38,11 +38,11 @@ Tick each item after verifying it on the device.
 
 - [ ] (#44) Add Solid Colour to Brush Settings. Verify that a lavender stroke covers peach on a Normal layer at full opacity, and turning the setting off restores the brush’s texture and previous opacity.
 
-- [ ] (#45) Add nested sublayers from the layer menu. Verify separate painting, inherited visibility, stack reordering, moving to the top level, saving and reopening. Deleting a parent should preserve its children.
+- [ ] (#45) [Merged as layer groups with drag and drop, 18 Dec 2026] Add nested sublayers from the layer menu. Verify separate painting, inherited visibility, stack reordering, moving to the top level, saving and reopening. Deleting a parent should preserve its children.
 
-- [ ] (#46) Enable Solid Colour by default for drawing. Verify that switching it off persists per brush and Reset Brush restores it.
+- [ ] (#46) [Kept OFF by default: user decision 18 Dec 2026; Solid Colour now draws directly with no change on lift] Enable Solid Colour by default for drawing. Verify that switching it off persists per brush and Reset Brush restores it.
 
-- [ ] (#47) Enable linear and radial fills for closed shapes. Check two-colour and library gradients, direction, reversal, transforms, undo and reopening on iPad.
+- [ ] (#47) [Merged: the build 27 shape gradient, without direction / reverse options] Enable linear and radial fills for closed shapes. Check two-colour and library gradients, direction, reversal, transforms, undo and reopening on iPad.
 
 ## Device testing
 

@@ -29,7 +29,16 @@ extension EditorViewModel {
     /// strokes would sit on top and hide it, so the layer is baked first
     /// (image + strokes → one image, as Alpha Lock and Smudge do).
     func performGradientFill(at point: CGPoint, dragTo: CGPoint?) {
-        let refs = document.layers.renderedLayers.filter { $0.isFillReference == true && $0.isVisible }
+        // Inside a vector shape: the gradient fills the shape's exact outline
+        // (1.12), and the outline is kept on top.
+        if document.layers[activeIndex].isAlphaLocked != true,
+           let placed = (document.layers[activeIndex].placedShapes ?? [])
+            .last(where: { ShapeFactory.hitTest($0, point: point) }) {
+            fillShapeWithGradient(placed, stops: fillGradientStops, radial: fillStyle == .radial,
+                                  from: dragTo == nil ? nil : point, to: dragTo, newShape: false)
+            return
+        }
+        let refs = document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
                                         includeBackground: false, scale: 1)
@@ -65,6 +74,65 @@ extension EditorViewModel {
         }
         document.layers[activeIndex].imageData = merged.pngData()
         document.layers[activeIndex].imageModifiedAt = Date()
+        invalidateLayerImage(document.layers[activeIndex].id)
+        layerThumbCache.removeValue(forKey: document.layers[activeIndex].id)
+        Haptics.select()
+    }
+
+    /// The gradient a shape takes (shape tool, gradient style): a Gradient
+    /// Library gradient when one is picked, else fill colour → second colour.
+    var shapeGradientStops: [GradientFill.Stop] {
+        if let id = fillGradientID, let g = GradientLibrary.shared.all.first(where: { $0.id == id }) {
+            return g.sortedStops.map { (CGFloat($0.location), $0.color) }
+        }
+        return [(0, UIColor(shapeFillColor)), (1, UIColor(fillEndColor))]
+    }
+
+    var shapeGradientPreview: Gradient {
+        Gradient(stops: shapeGradientStops.map { .init(color: Color(uiColor: $0.color), location: $0.location) })
+    }
+
+    /// Paint a gradient inside a shape's exact outline, into the active
+    /// layer's pixels, with the outline redrawn on top as a vector stroke.
+    /// One undo step. Without a drag the gradient runs down the shape's own
+    /// (rotated) height, or out from its centre — as the shape preview shows.
+    /// If the layer's strokes would otherwise draw over the new fill, the
+    /// layer is baked to pixels first (like the gradient bucket fill).
+    func fillShapeWithGradient(_ placed: PlacedShape, stops: [GradientFill.Stop], radial: Bool,
+                               from: CGPoint?, to: CGPoint?, newShape: Bool) {
+        guard document.layers.indices.contains(activeIndex), !activeLayerLocked else { return }
+        let size = document.canvasSize
+        let rect = CGRect(origin: .zero, size: size)
+        let path = ShapeFactory.path(for: placed)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        let mask = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIColor.black.setFill()
+            path.fill()
+        }
+        let (a, b) = (from != nil && to != nil) ? (from!, to!) : ShapeFactory.gradientAxis(for: placed, radial: radial)
+        guard let patch = GradientFill.patch(mask: mask, bounds: path.bounds, stops: stops, radial: radial,
+                                             from: a, to: b) else { return }
+        commitSelection()
+        snapshot()
+        noteColorUsed()
+        let layer = document.layers[activeIndex]
+        let shapeBounds = path.bounds.insetBy(dx: -placed.strokeWidth, dy: -placed.strokeWidth)
+        let bake = layer.drawing.strokes.contains { $0.renderBounds.intersects(shapeBounds) }
+        let under = bake ? LayerCompositor.renderLayer(layer, size: size) : layer.image
+        let merged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            under?.draw(in: rect)
+            patch.draw(in: rect)
+        }
+        var drawing = bake ? PKDrawing() : layer.drawing
+        drawing.strokes.append(contentsOf: ShapeFactory.outlineStrokes(for: placed))
+        document.layers[activeIndex].drawing = drawing
+        document.layers[activeIndex].imageData = merged.pngData()
+        document.layers[activeIndex].imageModifiedAt = Date()
+        if newShape {
+            document.layers[activeIndex].placedShapes = (layer.placedShapes ?? []) + [placed]
+        }
         invalidateLayerImage(document.layers[activeIndex].id)
         layerThumbCache.removeValue(forKey: document.layers[activeIndex].id)
         Haptics.select()

@@ -53,7 +53,7 @@ struct ShapeEditingOverlay: View {
     private func shapePreview(_ shape: PendingShape) -> some View {
         let r = displayRect(shape)
         ShapeOutline(kind: shape.kind)
-            .fill(shape.style.previewFill(size: r.size))
+            .fill(fillStyle(shape, r))
             .overlay(
                 ShapeOutline(kind: shape.kind)
                     .stroke(shape.style.strokeColor,
@@ -65,6 +65,17 @@ struct ShapeEditingOverlay: View {
             .rotationEffect(.radians(shape.rotation))
             .position(x: r.midX, y: r.midY)
             .allowsHitTesting(false)
+    }
+
+    /// Solid colour, or the gradient the commit paints (same axis: down the
+    /// shape's own height, or out from its centre to the corner).
+    private func fillStyle(_ shape: PendingShape, _ r: CGRect) -> AnyShapeStyle {
+        guard shape.kind.canFill, vm.shapeGradientFill else { return AnyShapeStyle(shape.style.fillColor ?? .clear) }
+        if vm.shapeFillStyle == .radial {
+            return AnyShapeStyle(RadialGradient(gradient: vm.shapeGradientPreview, center: .center,
+                                                startRadius: 0, endRadius: hypot(r.width, r.height) / 2))
+        }
+        return AnyShapeStyle(LinearGradient(gradient: vm.shapeGradientPreview, startPoint: .top, endPoint: .bottom))
     }
 
     private func selectionBox(_ shape: PendingShape) -> some View {

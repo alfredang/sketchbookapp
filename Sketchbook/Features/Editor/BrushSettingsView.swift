@@ -37,7 +37,7 @@ struct BrushSettingsView: View {
                     Section {
                         Toggle("Solid Colour", isOn: $settings.solidColourEnabled)
                     } footer: {
-                        Text("Paint over existing colours with an opaque round stroke. Turn off to restore this brush’s texture and opacity. For full coverage, use a Normal layer at 100% opacity.")
+                        Text("Paint over existing colours with an opaque round stroke. Apple Pencil pressure still sets the width, and the stroke never changes when you lift. Turn off to restore this brush’s texture and opacity.")
                     }
                 }
                 Section("Size") {
