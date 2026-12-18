@@ -80,6 +80,14 @@ final class EditorViewModel: ObservableObject {
     @Published var shapeStrokeWidth: CGFloat = 6 { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillEnabled: Bool = false { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillColor: Color = Color(hex: "#4C6EF5") { didSet { syncPendingShapeStyle() } }
+    // MARK: Fill tool
+    /// Solid colour, or a linear / radial gradient (session only: a saved
+    /// gradient style would surprise the next "tap to fill").
+    @Published var fillStyle: FillStyle = .solid
+    /// Second colour of the two-colour gradient (the first is `color`).
+    @Published var fillEndColor: Color = Color(hex: "#FFFFFF")
+    /// Gradient Library gradient used instead of the two colours (nil = two colours).
+    @Published var fillGradientID: UUID?
     /// A shape being dragged out / adjusted via handles before it is baked in.
     @Published var pendingShape: PendingShape?
 
@@ -175,7 +183,9 @@ final class EditorViewModel: ObservableObject {
         if selection != nil { cancelSelection(); return }
         guard let prev = undoStack.popLast() else { return }
         redoStack.append(document)
+        let tutorial = document.tutorial   // progress is not an undo step
         document = prev
+        document.tutorial = tutorial
         invalidateLayerImage(nil)
         pageThumbCache.removeAll()
         layerThumbCache.removeAll()
@@ -186,7 +196,9 @@ final class EditorViewModel: ObservableObject {
     func redo() {
         guard selection == nil, let next = redoStack.popLast() else { return }
         undoStack.append(document)
+        let tutorial = document.tutorial
         document = next
+        document.tutorial = tutorial
         invalidateLayerImage(nil)
         pageThumbCache.removeAll()
         layerThumbCache.removeAll()
@@ -306,7 +318,9 @@ final class EditorViewModel: ObservableObject {
             guard document.layers.indices.contains(activeIndex) else { return }
             // Each committed stroke is one undo step.
             let old = document.layers[activeIndex].drawing
-            guard old != newValue else { return }
+            // By content: the canvas holds a rebuilt copy after an undo / redo
+            // (see `PKDrawing.detached`), which never compares `==`.
+            guard !old.hasSameContent(as: newValue) else { return }
             // Strokes were only added (not edited/erased) when the existing ones are
             // unchanged. Compare stroke identity cheaply — `PKDrawing ==` on a rebuilt
             // drawing is not reliable.
@@ -1029,9 +1043,13 @@ final class EditorViewModel: ObservableObject {
     /// vector shape on the active layer, the shape takes a crisp vector fill in
     /// the current colour (tap again with a new colour to replace it); anywhere
     /// else falls back to the raster flood fill. Both are single undo steps.
-    func performFill(at point: CGPoint) {
+    ///
+    /// With a gradient fill style the area takes a gradient: across the area's
+    /// bounding box on a tap, or along the drag (`dragTo`) when the user drags.
+    func performFill(at point: CGPoint, dragTo: CGPoint? = nil) {
         guard document.layers.indices.contains(activeIndex),
               !document.layers[activeIndex].isLocked else { return }
+        if fillStyle != .solid { performGradientFill(at: point, dragTo: dragTo); return }
         if let placed = (document.layers[activeIndex].placedShapes ?? [])
             .last(where: { ShapeFactory.hitTest($0, point: point) }) {
             let strokes = ShapeFactory.refillStrokes(for: placed, fillColor: UIColor(color))

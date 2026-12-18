@@ -34,6 +34,8 @@ struct SketchDocument: Identifiable, Codable, Equatable {
     /// The most layers a page may have (1.11, Custom Size). nil = the most this
     /// device can hold at the canvas size.
     var maxLayers: Int?
+    /// The step-by-step tutorial this sketch follows (1.11), nil = none.
+    var tutorial: TutorialProgress?
 
     var canvasSize: CGSize { CGSize(width: canvasWidth, height: canvasHeight) }
 
@@ -99,7 +101,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, createdAt, modifiedAt, template, canvasWidth, canvasHeight
-        case backgroundHex, pages, currentPageIndex, thumbnailData, isFavorite, dpi, maxLayers
+        case backgroundHex, pages, currentPageIndex, thumbnailData, isFavorite, dpi, maxLayers, tutorial
         case layers, activeLayerIndex   // legacy keys (decode only)
     }
 
@@ -117,6 +119,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         dpi = try c.decodeIfPresent(Double.self, forKey: .dpi) ?? 300
         maxLayers = try c.decodeIfPresent(Int.self, forKey: .maxLayers)
+        tutorial = try c.decodeIfPresent(TutorialProgress.self, forKey: .tutorial)
 
         if let decodedPages = try c.decodeIfPresent([Page].self, forKey: .pages), !decodedPages.isEmpty {
             pages = decodedPages
@@ -147,6 +150,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         try c.encode(isFavorite, forKey: .isFavorite)
         try c.encode(dpi, forKey: .dpi)
         try c.encodeIfPresent(maxLayers, forKey: .maxLayers)
+        try c.encodeIfPresent(tutorial, forKey: .tutorial)
     }
 }
 

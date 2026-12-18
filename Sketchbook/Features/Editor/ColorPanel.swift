@@ -698,7 +698,7 @@ struct GradientSlider: View {
 /// Colour swatches are plain shapes with an exact tap area. (Small plain-style
 /// `Button`s laid out side by side in a grid had enlarged, overlapping hit areas
 /// on iPad, so a tap on one swatch picked its right-hand neighbour.)
-private extension View {
+extension View {
     func swatchTap(_ label: String, action: @escaping () -> Void) -> some View {
         contentShape(Rectangle())
             .onTapGesture(perform: action)

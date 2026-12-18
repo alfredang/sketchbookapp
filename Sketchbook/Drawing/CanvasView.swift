@@ -191,12 +191,17 @@ struct CanvasView: UIViewRepresentable {
         if !coord.isDrawing,
            canvas.drawing != drawing,
            drawing != coord.lastPushedUp,
+           drawing != coord.pushedIn,
            !coord.isApplyingSymmetry {
             coord.isPullingIn = true
-            canvas.drawing = drawing
+            // Detached: an undo snapshot is an older version of the drawing
+            // the canvas holds, and PencilKit would merge instead of replace
+            // (the undone strokes came back with the next stroke).
+            canvas.drawing = drawing.detached
             coord.isPullingIn = false
             coord.syncStrokeCount(drawing.strokes.count)
             coord.lastPushedUp = drawing
+            coord.pushedIn = drawing
             coord.erasePushedIn()
         }
         applyConfig(canvas)
@@ -280,6 +285,10 @@ struct CanvasView: UIViewRepresentable {
         /// distinguish our own round-trip from a genuine external change so
         /// `updateUIView` doesn't overwrite a stroke in progress.
         var lastPushedUp: PKDrawing?
+        /// The model value last pushed INTO the canvas. The canvas holds a
+        /// detached copy of it (never `==`), so this is what says "the model
+        /// still has what the canvas shows" until the canvas reports a change.
+        var pushedIn: PKDrawing?
         private var lastStrokeCount = 0
         /// Re-enables scrolling shortly after the tool lifts so a resting palm
         /// can't pan the canvas in the gaps between strokes.
@@ -736,6 +745,10 @@ struct CanvasView: UIViewRepresentable {
             // (touch-up / undo), so setting state synchronously is safe.
             lastPushedUp = newDrawing
             parent.drawing = newDrawing
+            // The canvas no longer shows the pushed-in value: forget it (an
+            // undo may bring that exact value back, and it must be pushed;
+            // so must the model when it declines the change, as Alpha Lock does).
+            if let p = pushedIn, !newDrawing.hasSameContent(as: p) { pushedIn = nil }
         }
 
         // MARK: Live strokes

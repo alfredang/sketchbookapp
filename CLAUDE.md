@@ -210,6 +210,29 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   opacity (Hard Airbrush, 0.65, takes about half) times the Eraser opacity slider, as in
   Procreate. Tap the active Eraser to open its brush library; touch and hold for the
   Standard / last brush. Check with `EraserBrushUITests`.
+- **Undo pushes a detached drawing** (1.11): `updateUIView` hands the canvas
+  `drawing.detached` (`PKDrawing(strokes:)`, a new identity), never the model value itself.
+  An undo snapshot is an OLDER version of the drawing the canvas already holds; PencilKit
+  merges the two and the undone strokes come back with the next stroke drawn. A detached
+  drawing never compares `==`, so "did it change?" checks use `hasSameContent(as:)`
+  (`activeDrawing`'s setter) and the coordinator's `pushedIn` (the model value last pushed
+  in) stops a re-push. Check with `UndoRedrawUITests`.
+- **Tutorials** (1.11): `Models/Tutorial.swift` holds the step-by-step lessons (Cute Panda)
+  as shapes in a unit square; `SketchDocument.tutorial` (`TutorialProgress`) saves the step
+  and is kept across undo / redo (progress is not an undo step). The editor shows the
+  step's dashed guide (`TutorialGuideView`, zoom-synced with the other guides) and
+  `TutorialCard`, which must stay OUTSIDE the canvas's double-tap view (inside it, every
+  second quick tap on Next was taken as the zoom-reset double tap). Check with
+  `TutorialUITests`.
+- **Gradient fill** (1.11): the Fill tool has a style (`vm.fillStyle`: Solid / Linear /
+  Radial, session only, never persisted: other fills and UI tests expect Solid on launch).
+  A gradient uses the flood-fill region as its mask (`FloodFill.fillRegion` also returns the
+  region's bounds; `GradientFill.patch`): a tap spans the region's bounding box, a drag aims
+  it (linear start → end; radial centre → radius). It is pixels, so it goes into the layer's
+  raster image; when the tap lands on the layer's own strokes (e.g. a vector-filled shape)
+  the layer is baked first (image + strokes → one image, `placedShapes` cleared), or the
+  strokes would hide it. Colours: current colour → `fillEndColor`, or a Gradient Library
+  gradient (`fillGradientID`). Check with `GradientFillUITests`.
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 

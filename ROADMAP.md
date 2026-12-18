@@ -104,6 +104,21 @@ Follow-ups:
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
 
+## 1.11 — Gradient fill, tutorials, undo fix (not yet released)
+
+- **Gradient fill** — Fill tool → tap again → Solid / Linear / Radial. Two colours (From /
+  To, swap) or a Gradient Library gradient. Tap an area or shape to fill it (top → bottom,
+  or from its centre); drag across it to aim the gradient. One undo step.
+  `GradientFill`, `FillOptionsView`, `GradientFillUITests`.
+- **Tutorials** — step-by-step lessons from the gallery (Cute Panda, 10 steps with colours).
+- **Undo fix** — strokes removed by undo no longer come back with the next stroke.
+
+Follow-ups:
+- A gradient on an area covered by the layer's own strokes bakes that layer to raster
+  (strokes no longer individually editable).
+- The Shape tool's own "Fill shape" option is still solid only; Colour Drop is solid only.
+- No live gradient preview while dragging, only the aim line.
+
 ## 1.10 — Live strokes, Pressure and Smoothing
 
 - **Live stroke rendering** — `StrokeCaptureRecognizer` records raw touch samples; the editor's

@@ -6,6 +6,7 @@ struct GalleryView: View {
     @State private var openSketch: SketchDocument?
     @State private var showingNewSheet = false
     @State private var showingSettings = false
+    @State private var showingTutorials = false
 
     private let columns = [GridItem(.adaptive(minimum: 200), spacing: 20)]
 
@@ -52,7 +53,21 @@ struct GalleryView: View {
                     .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingTutorials = true } label: {
+                        Label("Tutorials", systemImage: "graduationcap")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showingNewSheet = true } label: { Label("New", systemImage: "plus") }
+                }
+            }
+            .sheet(isPresented: $showingTutorials) {
+                TutorialsSheet { tutorial in
+                    var doc = SketchDocument(title: tutorial.title)
+                    doc.tutorial = TutorialProgress(id: tutorial.id)
+                    let saved = store.save(doc)
+                    showingTutorials = false
+                    openSketch = saved
                 }
             }
             .sheet(isPresented: $showingNewSheet) {
@@ -88,6 +103,10 @@ struct GalleryView: View {
                 Label("New Sketch", systemImage: "plus")
                     .foregroundStyle(.white).padding(.horizontal, 20).padding(.vertical, 12)
                     .background(Theme.primary, in: Capsule())
+            }
+            Button { showingTutorials = true } label: {
+                Label("Draw a Cute Panda", systemImage: "graduationcap")
+                    .foregroundStyle(Theme.primary)
             }
         }
         .frame(maxWidth: .infinity)

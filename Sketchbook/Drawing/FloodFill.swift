@@ -10,6 +10,13 @@ enum FloodFill {
     ///   - fillColor: the color to paint.
     ///   - tolerance: 0...1 color match tolerance.
     static func fill(in base: UIImage, at point: CGPoint, with fillColor: UIColor, tolerance: CGFloat = 0.12) -> UIImage? {
+        fillRegion(in: base, at: point, with: fillColor, tolerance: tolerance)?.image
+    }
+
+    /// The same fill, plus the filled region's bounding box (pixels), which a
+    /// gradient fill needs to span the region.
+    static func fillRegion(in base: UIImage, at point: CGPoint, with fillColor: UIColor,
+                           tolerance: CGFloat = 0.12) -> (image: UIImage, bounds: CGRect)? {
         guard let cg = base.cgImage else { return nil }
         let width = cg.width, height = cg.height
         let sx = Int(point.x), sy = Int(point.y)
@@ -39,6 +46,7 @@ enum FloodFill {
         // fewer stack operations and bounds checks than a per-pixel fill (the
         // old version took seconds on a 2048×1536 canvas).
         var visited = [Bool](repeating: false, count: width * height)
+        var minX = width, maxX = -1, minY = height, maxY = -1
         src.withUnsafeBufferPointer { sp in
             out.withUnsafeMutableBufferPointer { op in
                 visited.withUnsafeMutableBufferPointer { vp in
@@ -58,6 +66,8 @@ enum FloodFill {
                         while lx > 0, !vp[y * width + lx - 1], matches(lx - 1, y) { lx -= 1 }
                         var rx = x
                         while rx < width - 1, !vp[y * width + rx + 1], matches(rx + 1, y) { rx += 1 }
+                        minX = min(minX, lx); maxX = max(maxX, rx)
+                        minY = min(minY, y); maxY = max(maxY, y)
                         // Paint + mark the run.
                         for xi in lx...rx {
                             vp[y * width + xi] = true
@@ -85,6 +95,8 @@ enum FloodFill {
                                      bytesPerRow: bytesPerRow, space: colorSpace,
                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let outCG = outCtx.makeImage() else { return nil }
-        return UIImage(cgImage: outCG, scale: base.scale, orientation: .up)
+        guard maxX >= minX, maxY >= minY else { return nil }
+        return (UIImage(cgImage: outCG, scale: base.scale, orientation: .up),
+                CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
     }
 }

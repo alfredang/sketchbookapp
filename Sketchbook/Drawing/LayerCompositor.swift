@@ -151,7 +151,7 @@ enum LayerCompositor {
     /// Run a render block under LIGHT traits so PencilKit never hands back
     /// dark-mode-inverted ink. ALL PKDrawing rasterisation must go through
     /// this (see the renderLayer note).
-    private static func renderInLightMode(_ body: () -> UIImage) -> UIImage {
+    static func renderInLightMode(_ body: () -> UIImage) -> UIImage {
         var result = UIImage()
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
             result = body()

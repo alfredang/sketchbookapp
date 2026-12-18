@@ -19,6 +19,8 @@ struct EditorView: View {
     @State private var showShapes = false
     @State private var showWidth = false
     @State private var showFillColor = false
+    /// Gradient fill being aimed: drag start → current point (display space).
+    @State private var fillDrag: (CGPoint, CGPoint)?
     /// In-progress shape drag (canvas coords) before handles appear.
     @State private var draftRect: CGRect?
     @State private var showPhotoPicker = false
@@ -156,6 +158,7 @@ struct EditorView: View {
         .onAppear {
             vm.attach(store: store)
             CastSession.shared.attach(vm)
+            vm.prepareTutorialStep()
             // Default to a landscape-locked canvas on iPad; unlock or re-lock
             // any time via ••• → Orientation. (Disabled under UI tests, where
             // a forced rotation desyncs XCUITest's coordinate space.)
@@ -900,28 +903,10 @@ struct EditorView: View {
         .popover(isPresented: $showFillColor) { fillColorPopover }
     }
 
-    /// Compact fill-colour dialog: system colour well + quick swatches.
+    /// Fill dialog: Solid / Linear / Radial, the colours, and (for gradients)
+    /// the Gradient Library.
     private var fillColorPopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ColorPicker("Fill Color", selection: $vm.color, supportsOpacity: true)
-                .font(.subheadline.weight(.semibold))
-            let swatches = ["#111418", "#FFFFFF", "#E53935", "#FB8C00",
-                            "#FDD835", "#43A047", "#1E88E5", "#8E24AA"]
-            HStack(spacing: 8) {
-                ForEach(swatches, id: \.self) { hex in
-                    let c = Color(hex: hex)
-                    Button { vm.color = c } label: {
-                        Circle().fill(c)
-                            .frame(width: 26, height: 26)
-                            .overlay(Circle().stroke(Theme.mutedInk.opacity(0.3), lineWidth: 1))
-                    }
-                }
-            }
-            Text("Tap a shape or an enclosed area to fill it.")
-                .font(.caption).foregroundStyle(Theme.mutedInk)
-        }
-        .padding(14).frame(width: 300)
-        .presentationCompactAdaptation(.popover)
+        Deferred { FillOptionsView(vm: vm) }
     }
 
     /// Finger drawing on/off, visible in the bar (not buried in the overflow
@@ -1175,6 +1160,9 @@ struct EditorView: View {
                 Group {
                     SymmetryGuides(mode: vm.symmetry, size: disp)
                     PerspectiveGuides(guide: vm.perspective, size: disp, layout: guideLayout)
+                    if let step = vm.tutorialStep, vm.document.tutorial?.showsGuide != false {
+                        Deferred { TutorialGuideView(step: step, size: disp) }
+                    }
                 }
                 .scaleEffect(zf, anchor: .topLeading)
                 .offset(x: -off.x, y: -off.y)
@@ -1185,9 +1173,20 @@ struct EditorView: View {
                 if vm.toolMode == .fill {
                     Color.clear.contentShape(Rectangle())
                         .frame(width: disp.width, height: disp.height)
-                        .gesture(DragGesture(minimumDistance: 0).onEnded { value in
-                            vm.performFill(at: canvasPoint(value.location, eff: eff, off: off))
-                        })
+                        .overlay { Deferred { FillDragGuide(drag: fillDrag, colors: vm.fillGradientPreview) } }
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                // Gradient: dragging aims it (start → end).
+                                let far = hypot(value.translation.width, value.translation.height) > 12
+                                fillDrag = vm.fillStyle != .solid && far
+                                    ? (value.startLocation, value.location) : nil
+                            }
+                            .onEnded { value in
+                                let aimed = fillDrag != nil
+                                fillDrag = nil
+                                vm.performFill(at: canvasPoint(value.startLocation, eff: eff, off: off),
+                                               dragTo: aimed ? canvasPoint(value.location, eff: eff, off: off) : nil)
+                            })
                 }
 
                 // Shape mode: drag out a bounding rect, then adjust with handles.
@@ -1268,6 +1267,13 @@ struct EditorView: View {
             // Double-tap resets pinch-zoom (handled by PencilKit's own scroll
             // zoom — a SwiftUI .scaleEffect here breaks Pencil/touch drawing).
             .onTapGesture(count: 2) { canvasHandle.resetZoom() }
+            // Outside the double-tap view: inside it, every second quick tap
+            // on the card's buttons was taken as the zoom-reset double tap.
+            .overlay(alignment: .topTrailing) {
+                if vm.document.tutorial != nil {
+                    Deferred { TutorialCard(vm: vm) }.padding(8)
+                }
+            }
         }
         .padding(16)
     }
