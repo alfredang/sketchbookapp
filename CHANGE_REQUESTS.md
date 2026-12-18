@@ -34,6 +34,16 @@ Tick each item after verifying it on the device.
 
 - [ ] (#42) Share a palette as a .swatches file or hex codes. Reimport the file on a second device and check the colour order.
 
+- [ ] (#43) Update Disc with a wider hue ring, previous and current colours, clearable History, a selectable palette and bottom tabs. Check colour selection, history clearing and palette persistence on iPad.
+
+- [ ] (#44) Add Solid Colour to Brush Settings. Verify that a lavender stroke covers peach on a Normal layer at full opacity, and turning the setting off restores the brush’s texture and previous opacity.
+
+- [ ] (#45) Add nested sublayers from the layer menu. Verify separate painting, inherited visibility, stack reordering, moving to the top level, saving and reopening. Deleting a parent should preserve its children.
+
+- [ ] (#46) Enable Solid Colour by default for drawing. Verify that switching it off persists per brush and Reset Brush restores it.
+
+- [ ] (#47) Enable linear and radial fills for closed shapes. Check two-colour and library gradients, direction, reversal, transforms, undo and reopening on iPad.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at sizes 1, 30 and 60 with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

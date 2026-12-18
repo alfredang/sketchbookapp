@@ -50,7 +50,7 @@ enum ShapeKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// A closed outline can take a solid fill; an open line cannot.
+    /// Only closed shapes can take a fill.
     var canFill: Bool { self != .line }
 }
 
@@ -79,6 +79,12 @@ struct ShapeStyle: Equatable {
     var strokeWidth: CGFloat
     /// Solid fill colour, or `nil` for outline-only.
     var fillColor: Color?
+    var gradientFill: ShapeGradient? = nil
+
+    func previewFill(size: CGSize) -> AnyShapeStyle {
+        guard let gradientFill else { return AnyShapeStyle(fillColor ?? Color.clear) }
+        return gradientFill.preview(size: size)
+    }
 }
 
 /// A shape being drawn / adjusted before it is baked into the drawing. Geometry

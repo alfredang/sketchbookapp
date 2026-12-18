@@ -557,7 +557,7 @@ struct EditorView: View {
                 ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
                 : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) })
         let diameter = smudging || (erasing && !vm.isBrushErasing) ? CGFloat(sizeValue) : vm.brushDiameter
-        let screenDiameter = vm.activeBrush.isStamp || smudging ? diameter : diameter * (canvasZoom > 0 ? canvasZoom : 1)
+        let screenDiameter = vm.isStampActive || smudging ? diameter : diameter * (canvasZoom > 0 ? canvasZoom : 1)
         let smudgeRange = Double(SmudgeSettings.sizeRange.lowerBound)...Double(SmudgeSettings.sizeRange.upperBound)
         return VStack(spacing: 6) {
             sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle")
@@ -600,9 +600,10 @@ struct EditorView: View {
 
             // Procreate layout: while smudging, the lower slider is Strength;
             // while erasing, the eraser's own opacity (brush erasers only).
-            let lowerValue = smudging ? vm.smudgeSettings.strength : erasing ? vm.eraseOpacity : vm.brushOpacity
-            sidebarTitle(smudging ? "Strength" : "Opacity", icon: "circle.lefthalf.filled")
-            VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : erasing ? $vm.eraseOpacity : $vm.brushOpacity,
+            let opacityBinding: Binding<Double> = vm.drawsSolidColour ? .constant(1) : $vm.brushOpacity
+            let lowerValue = smudging ? vm.smudgeSettings.strength : erasing ? vm.eraseOpacity : opacityBinding.wrappedValue
+            sidebarTitle(smudging ? "Strength" : vm.drawsSolidColour ? "Solid" : "Opacity", icon: "circle.lefthalf.filled")
+            VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : erasing ? $vm.eraseOpacity : opacityBinding,
                            range: smudging ? SmudgeSettings.strengthRange : 0.05...1,
                            label: smudging ? "Smudge strength" : erasing ? "Eraser opacity" : "Brush opacity",
                            valueText: "\(Int((lowerValue * 100).rounded()))%") {
@@ -627,7 +628,7 @@ struct EditorView: View {
             }
             .frame(height: isRegular ? 150 : 104)
             // The Standard eraser always erases fully.
-            .disabled(erasing && !vm.isBrushErasing)
+            .disabled(vm.drawsSolidColour || (erasing && !vm.isBrushErasing))
             .opacity(erasing && !vm.isBrushErasing ? 0.4 : 1)
             Text("\(Int((lowerValue * 100).rounded()))%")
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -1277,7 +1278,7 @@ struct EditorView: View {
     /// coordinator so delayed PencilKit callbacks cannot overwrite another page.
     @ViewBuilder
     private func layerStack(cs: CGSize, disp: CGSize, zf: CGFloat, off: CGPoint) -> some View {
-        let layers = vm.document.layers
+        let layers = vm.document.layers.renderedLayers
         let active = vm.activeIndex
         let activeLayer = layers.indices.contains(active) ? layers[active] : nil
 
@@ -1489,8 +1490,10 @@ struct EditorView: View {
                     })
             if let dr = draftRect {
                 ShapeOutline(kind: vm.shapeKind)
-                    .stroke(vm.color, style: StrokeStyle(lineWidth: max(1, vm.shapeStrokeWidth * eff),
-                                                         lineCap: .round, lineJoin: .round))
+                    .fill(vm.currentShapeStyle.previewFill(size: CGSize(width: dr.width * eff, height: dr.height * eff)))
+                    .overlay(ShapeOutline(kind: vm.shapeKind)
+                        .stroke(vm.color, style: StrokeStyle(lineWidth: max(1, vm.shapeStrokeWidth * eff),
+                                                            lineCap: .round, lineJoin: .round)))
                     .frame(width: dr.width * eff, height: dr.height * eff)
                     .position(x: dr.midX * eff - off.x, y: dr.midY * eff - off.y)
                     .allowsHitTesting(false)

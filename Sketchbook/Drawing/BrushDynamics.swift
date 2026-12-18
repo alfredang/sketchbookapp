@@ -42,6 +42,17 @@ extension PKInk {
 }
 
 extension PKStroke {
+    /// Ruler and fallback strokes must match the opaque live monoline.
+    func solidLine(ink: PKInk, diameter: CGFloat) -> PKStroke {
+        let points = path.map { point in
+            PKStrokePoint(location: point.location, timeOffset: point.timeOffset,
+                          size: CGSize(width: diameter, height: diameter), opacity: 1,
+                          force: 1, azimuth: 0, altitude: .pi / 2, secondaryScale: 1 / diameter)
+        }
+        return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate),
+                        transform: transform, mask: mask)
+    }
+
     /// Expand nib dimensions without moving the stroke path. Captured samples
     /// carry force separately, while PencilKit fallback points already reflect it.
     func broadened(by factor: CGFloat, respondToPressure: Bool = false) -> PKStroke {

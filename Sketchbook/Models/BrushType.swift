@@ -100,6 +100,11 @@ struct BrushType: Identifiable, Hashable {
         return 1 + 0.25 * ramp * ramp
     }
 
+    func solidDiameter(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
+        let t = sizeFraction(width, settings)
+        return 1 + 159 * t * t
+    }
+
     func stampDiameter(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
         let t = sizeFraction(width, settings)
         let range = BrushType.sizeRange

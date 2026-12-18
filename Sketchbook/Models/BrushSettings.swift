@@ -13,6 +13,13 @@ struct BrushSettings: Codable, Equatable {
     var opacity: Double = 1
     /// Optional so settings saved before this option still decode.
     var useFullInkOpacity: Bool?
+    /// Drawing only. Keep the original brush settings for switching back.
+    var solidColour: Bool?
+    /// Missing values, including older saved presets, use the drawing default.
+    var solidColourEnabled: Bool {
+        get { solidColour ?? true }
+        set { solidColour = newValue ? nil : false }
+    }
     /// Stroke Smoothing, 0…1 — applied to finished strokes.
     var smoothing: Double = 0.15
     /// Thin the start and end of each stroke, 0…1.

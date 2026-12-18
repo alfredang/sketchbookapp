@@ -13,7 +13,7 @@ extension EditorViewModel {
     /// active layer. One undo step; the layer becomes raster.
     func eraseWithStrokes(_ strokes: [PKStroke]) {
         guard document.layers.indices.contains(activeIndex), !strokes.isEmpty else { return }
-        let layer = document.layers[activeIndex]
+        let layer = document.layers.renderedLayers[activeIndex]
         guard !layer.isLocked, layer.isVisible, !layer.isReference else { return }
         // Nothing to erase on an empty layer: no bake, no undo step.
         guard layer.imageData != nil || !layer.drawing.strokes.isEmpty else { return }
@@ -39,7 +39,7 @@ extension EditorViewModel {
     /// canvas size: the brush eraser's preview shows it through the stroke.
     /// Cached by content, so consecutive strokes on one layer are free.
     func eraseBackdrop() -> UIImage {
-        let below = Array(document.layers.prefix(max(activeIndex, 0)))
+        let below = Array(document.layers.renderedLayers.prefix(max(activeIndex, 0)))
         var h = Hasher()
         h.combine(document.backgroundHex)
         h.combine(String(describing: document.template))

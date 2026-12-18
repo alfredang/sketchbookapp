@@ -18,7 +18,7 @@ extension EditorViewModel {
     /// Touch down: bake the active layer into a smudge session.
     func beginSmudge() -> SmudgeSession? {
         guard document.layers.indices.contains(activeIndex) else { return nil }
-        let layer = document.layers[activeIndex]
+        let layer = document.layers.renderedLayers[activeIndex]
         guard !layer.isLocked, layer.isVisible, !layer.isReference else { return nil }
         let size = document.canvasSize
         let image: CGImage?

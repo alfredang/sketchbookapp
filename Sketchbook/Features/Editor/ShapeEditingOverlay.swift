@@ -53,7 +53,7 @@ struct ShapeEditingOverlay: View {
     private func shapePreview(_ shape: PendingShape) -> some View {
         let r = displayRect(shape)
         ShapeOutline(kind: shape.kind)
-            .fill((shape.style.fillColor ?? .clear))
+            .fill(shape.style.previewFill(size: r.size))
             .overlay(
                 ShapeOutline(kind: shape.kind)
                     .stroke(shape.style.strokeColor,

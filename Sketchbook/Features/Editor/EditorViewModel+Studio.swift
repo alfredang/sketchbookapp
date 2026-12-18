@@ -30,6 +30,11 @@ extension EditorViewModel {
 
     // MARK: - Recent colours
 
+    func clearColourHistory() {
+        recentColors = []
+        UserDefaults.standard.removeObject(forKey: "recentColors")
+    }
+
     /// Remember the current colour as recently used (newest first, max 12).
     func noteColorUsed() {
         let hex = UIColor(color).hexString
@@ -119,7 +124,8 @@ extension EditorViewModel {
         var layer = Layer(name: "Text: " + String(title.prefix(18)), imageData: image.pngData())
         layer.text = info
         layer.imageModifiedAt = Date()
-        let at = min(activeIndex + 1, document.layers.count)
+        let at = document.layers.subtree(at: activeIndex).upperBound
+        if document.layers.indices.contains(activeIndex) { layer.parentID = document.layers[activeIndex].parentID }
         document.layers.insert(layer, at: at)
         document.activeLayerIndex = at
         Haptics.select()

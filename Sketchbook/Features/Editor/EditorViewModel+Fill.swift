@@ -29,7 +29,7 @@ extension EditorViewModel {
     /// strokes would sit on top and hide it, so the layer is baked first
     /// (image + strokes → one image, as Alpha Lock and Smudge do).
     func performGradientFill(at point: CGPoint, dragTo: CGPoint?) {
-        let refs = document.layers.filter { $0.isFillReference == true && $0.isVisible }
+        let refs = document.layers.renderedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
                                         includeBackground: false, scale: 1)

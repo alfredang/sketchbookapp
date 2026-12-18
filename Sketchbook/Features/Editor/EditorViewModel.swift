@@ -80,6 +80,11 @@ final class EditorViewModel: ObservableObject {
     @Published var shapeStrokeWidth: CGFloat = 6 { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillEnabled: Bool = false { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillColor: Color = Color(hex: "#4C6EF5") { didSet { syncPendingShapeStyle() } }
+    @Published var shapeFillStyle: FillStyle = .solid { didSet { syncPendingShapeStyle() } }
+    @Published var shapeEndColor: Color = .white { didSet { syncPendingShapeStyle() } }
+    @Published var shapeGradientID: UUID? { didSet { syncPendingShapeStyle() } }
+    @Published var shapeGradientHorizontal = false { didSet { syncPendingShapeStyle() } }
+    @Published var shapeGradientReversed = false { didSet { syncPendingShapeStyle() } }
     // MARK: Fill tool
     /// Solid colour, or a linear / radial gradient (session only: a saved
     /// gradient style would surprise the next "tap to fill").
@@ -343,7 +348,9 @@ final class EditorViewModel: ObservableObject {
     }
 
     var activeLayerLocked: Bool {
-        document.layers.indices.contains(activeIndex) ? document.layers[activeIndex].isLocked : true
+        guard document.layers.indices.contains(activeIndex) else { return true }
+        let layer = document.layers[activeIndex]
+        return layer.isLocked || (layer.parentID != nil && !document.layers.renderedLayers[activeIndex].isVisible)
     }
 
     // MARK: - Tool
@@ -367,7 +374,10 @@ final class EditorViewModel: ObservableObject {
         isBrushErasing ? UIColor.black.withAlphaComponent(CGFloat(eraseOpacity)) : inkColor
     }
 
+    var drawsSolidColour: Bool { toolMode == .draw && brushSettings.solidColourEnabled }
+
     var brushDiameter: CGFloat {
+        if drawsSolidColour { return brush.solidDiameter(width, settings: brushSettings) }
         if activeBrush.isStamp { return activeBrush.stampDiameter(activeBrushSize, settings: activeBrushSettings) }
         guard let tool = currentTool as? PKInkingTool else { return eraseWidth }
         let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
@@ -377,6 +387,10 @@ final class EditorViewModel: ObservableObject {
     var currentTool: PKTool {
         switch toolMode {
         case .draw:
+            if drawsSolidColour {
+                // The live pipeline supplies the full diameter beyond the native tool range.
+                return PKInkingTool(.monoline, color: inkColor, width: min(brushDiameter, 4))
+            }
             return brush.tool(color: inkColor, width: width, settings: brushSettings)
         case .erase:
             if let b = eraserBrush, !b.isStamp {
@@ -393,6 +407,7 @@ final class EditorViewModel: ObservableObject {
     /// The current colour with the sidebar opacity applied.
     var inkColor: UIColor {
         let c = UIColor(color)
+        if drawsSolidColour { return c.withAlphaComponent(1) }
         var a: CGFloat = 1
         c.getRed(nil, green: nil, blue: nil, alpha: &a)
         return c.withAlphaComponent(a * CGFloat(brushOpacity))
@@ -406,19 +421,23 @@ final class EditorViewModel: ObservableObject {
     /// Effect brushes: Shape Snap (tool rested at the end) or StreamLine +
     /// brush dynamics, then the brush's effects, as one undo step.
     var strokeProcessor: (([PKStroke], Date) -> [PKStroke]?)? {
-        guard toolMode == .draw || isBrushErasing, !activeBrush.isStamp else { return nil }
+        guard toolMode == .draw || isBrushErasing, !isStampActive else { return nil }
+        let solid = drawsSolidColour
+        let solidWidth = solid ? brushDiameter : 0
+        let solidInk = PKInk(.monoline, color: inkColor)
         let brush = activeBrush
-        let effects = brush.effects
+        let effects = solid ? [] : brush.effects
         let settings = activeBrushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
         let factor = brush.broadScale(activeBrushSize, settings: settings)
-        if brush.drawsDirect && !snapOn && factor == 1 { return nil }
+        if !solid && brush.drawsDirect && !snapOn && factor == 1 { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
             var snapped: ShapeRecognizer.Kind?
             for original in strokes {
-                let stroke = factor > 1 ? original.broadened(by: factor) : original
+                let stroke = solid ? original.solidLine(ink: solidInk, diameter: solidWidth)
+                    : (factor > 1 ? original.broadened(by: factor) : original)
                 if snapOn,
                    StrokeProcessing.endHoldDuration(stroke, toolUp: toolUp) >= StrokeProcessing.snapHoldDuration,
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
@@ -445,7 +464,7 @@ final class EditorViewModel: ObservableObject {
                     self?.showToast("Shape Snap: \(kind.title)")
                 }
             }
-            if snapped == nil && effects.isEmpty && factor == 1 { return nil }
+            if !solid && snapped == nil && effects.isEmpty && factor == 1 { return nil }
             if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             return out
         }
@@ -459,23 +478,24 @@ final class EditorViewModel: ObservableObject {
     /// replaced on lift): nil, or with Shape Snap on a pipeline that only
     /// adds the snapped shape. nil for stamps and non-draw tools.
     var livePipeline: LiveStrokePipeline? {
-        guard toolMode == .draw || isBrushErasing, !activeBrush.isStamp,
+        guard toolMode == .draw || isBrushErasing, !isStampActive,
               let tool = currentTool as? PKInkingTool else { return nil }
+        let solid = drawsSolidColour
         let brush = activeBrush
-        let effects = brush.effects
+        let effects = solid ? [] : brush.effects
         let settings = activeBrushSettings
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
-        let factor = brush.broadScale(activeBrushSize, settings: settings)
-        let direct = brush.drawsDirect && factor == 1
+        let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings)
+        let direct = !solid && brush.drawsDirect && factor == 1
         let replacing = effects.contains(where: \.replacesLine)
         // A brush eraser always needs the overlay: its preview reveals what
         // lies beneath the stroke (PencilKit's own ink is hidden).
         let erasing = isBrushErasing
         if direct && !snapOn && !erasing { return nil }
-        let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
+        let base = solid ? brushDiameter : LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
         /// The line PencilKit draws (and commits), rebuilt for the preview
         /// while erasing hides it. Textured inks get the rebuild compensation.
         func previewLine(_ raw: PKStroke, _ date: Date) -> [PKStroke] {
@@ -503,7 +523,7 @@ final class EditorViewModel: ObservableObject {
                     let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
                 }
-                if factor > 1 && (brush.drawsDirect || native) {
+                if solid || (factor > 1 && (brush.drawsDirect || native)) {
                     let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
                 }
@@ -538,8 +558,23 @@ final class EditorViewModel: ObservableObject {
     /// Style captured from the current stroke colour / shape outline width +
     /// shape fill choice.
     var currentShapeStyle: ShapeStyle {
-        ShapeStyle(strokeColor: color, strokeWidth: shapeStrokeWidth,
-                   fillColor: (shapeFillEnabled && shapeKind.canFill) ? shapeFillColor : nil)
+        var style = ShapeStyle(strokeColor: color, strokeWidth: shapeStrokeWidth, fillColor: nil)
+        guard shapeFillEnabled, shapeKind.canFill else { return style }
+        if shapeFillStyle == .solid {
+            style.fillColor = shapeFillColor
+            return style
+        }
+        var stops: [ShapeGradient.Stop] = [.init(location: 0, color: shapeFillColor),
+                                           .init(location: 1, color: shapeEndColor)]
+        if let id = shapeGradientID, let preset = GradientLibrary.shared.all.first(where: { $0.id == id }) {
+            stops = preset.sortedStops.map { .init(location: CGFloat($0.location), color: Color(uiColor: $0.color)) }
+        }
+        if shapeGradientReversed {
+            stops = stops.reversed().map { .init(location: 1 - $0.location, color: $0.color) }
+        }
+        style.gradientFill = ShapeGradient(stops: stops, radial: shapeFillStyle == .radial,
+                                           horizontal: shapeGradientHorizontal)
+        return style
     }
 
     func selectShape(_ kind: ShapeKind) {
@@ -567,9 +602,16 @@ final class EditorViewModel: ObservableObject {
         guard !activeLayerLocked else { return }
         let strokes = ShapeFactory.strokes(for: shape)
         guard !strokes.isEmpty else { return }
-        var drawing = activeDrawing
-        drawing.strokes.append(contentsOf: strokes)
-        activeDrawing = drawing   // snapshots + commits
+        if let gradient = shape.style.gradientFill {
+            guard commitGradientShape(shape, gradient: gradient, outline: strokes) else {
+                showToast("Could not fill the shape. Check its width and height.")
+                return
+            }
+        } else {
+            var drawing = activeDrawing
+            drawing.strokes.append(contentsOf: strokes)
+            activeDrawing = drawing   // snapshots + commits
+        }
         let placed = PlacedShape(kind: shape.kind,
                                  rect: shape.normalizedRect,
                                  rotation: shape.rotation,
@@ -579,6 +621,35 @@ final class EditorViewModel: ObservableObject {
                                  strokeWidth: shape.style.strokeWidth)
         document.layers[activeIndex].placedShapes = (document.layers[activeIndex].placedShapes ?? []) + [placed]
         Haptics.select()
+    }
+
+    private func commitGradientShape(_ shape: PendingShape, gradient: ShapeGradient, outline: [PKStroke]) -> Bool {
+        let size = document.canvasSize
+        var layer = document.layers[activeIndex]
+        let transform = ShapeFactory.transform(around: shape.center, angle: shape.rotation,
+                                               flipH: shape.flipH, flipV: shape.flipV)
+        let bounds = shape.normalizedRect.applying(transform)
+        let locked = layer.isAlphaLocked == true
+        let bake = locked || layer.drawing.strokes.contains { $0.renderBounds.intersects(bounds) }
+        let base = bake ? LayerCompositor.renderLayer(layer, size: size) : layer.image
+        guard var image = gradient.render(shape, canvas: size, over: locked ? nil : base) else { return false }
+        var drawing = bake ? PKDrawing() : layer.drawing
+        if locked, let base {
+            guard let pixels = image.pngData() else { return false }
+            let patch = Layer(name: "Shape", drawing: PKDrawing(strokes: outline), imageData: pixels)
+            image = LayerCompositor.paintAlphaLocked(base: base, paint: LayerCompositor.renderLayer(patch, size: size), size: size)
+        } else {
+            drawing.strokes.append(contentsOf: outline)
+        }
+        guard let data = image.pngData() else { return false }
+        snapshot()
+        layer.drawing = drawing
+        layer.imageData = data
+        layer.imageModifiedAt = Date()
+        document.layers[activeIndex] = layer
+        invalidateLayerImage(layer.id)
+        layerThumbCache.removeValue(forKey: layer.id)
+        return true
     }
 
     // MARK: - Flip (active layer)
@@ -883,6 +954,48 @@ final class EditorViewModel: ObservableObject {
         document.activeLayerIndex = document.layers.count - 1
     }
 
+    func addSublayer(to index: Int) {
+        guard document.layers.indices.contains(index), ensureLayerRoom() else { return }
+        commitPendingShape()
+        commitSelection()
+        let parent = document.layers[index]
+        guard !parent.isReference, document.layers.renderedLayers[index].isVisible else {
+            showToast("Choose a visible drawing layer")
+            return
+        }
+        let slot = document.layers.subtree(at: index).upperBound
+        var number = document.layers.filter { $0.parentID == parent.id }.count + 1
+        while document.layers.contains(where: { $0.parentID == parent.id && $0.name == "Sublayer \(number)" }) {
+            number += 1
+        }
+        var child = Layer(name: "Sublayer \(number)", groupName: parent.groupName)
+        child.parentID = parent.id
+        snapshot()
+        invalidateLayerImage(document.layers[activeIndex].id)
+        document.layers.insert(child, at: slot)
+        document.activeLayerIndex = slot
+        Haptics.select()
+    }
+
+    func detachSublayer(at index: Int) {
+        guard document.layers.indices.contains(index), document.layers[index].parentID != nil else { return }
+        commitPendingShape()
+        commitSelection()
+        var layers = document.layers
+        let selected = layers[activeIndex].id
+        let block = layers.subtree(at: index)
+        var root = index
+        while let parent = layers[root].parentID,
+              let p = layers[..<root].lastIndex(where: { $0.id == parent }) { root = p }
+        let destination = layers.subtree(at: root).upperBound
+        snapshot()
+        layers[index].parentID = nil
+        layers.move(fromOffsets: IndexSet(integersIn: block), toOffset: destination)
+        document.layers = layers
+        document.activeLayerIndex = layers.firstIndex(where: { $0.id == selected }) ?? index
+        invalidateLayerImage(nil)
+    }
+
     func duplicateActiveLayer() { duplicateLayer(at: activeIndex) }
 
     /// Copy a layer (strokes, raster, text, flags) directly above itself and
@@ -894,8 +1007,9 @@ final class EditorViewModel: ObservableObject {
         var copy = document.layers[index]
         copy.id = UUID()
         copy.name += " copy"
-        document.layers.insert(copy, at: index + 1)
-        document.activeLayerIndex = index + 1
+        let slot = document.layers.subtree(at: index).upperBound
+        document.layers.insert(copy, at: slot)
+        document.activeLayerIndex = slot
         Haptics.select()
     }
 
@@ -918,16 +1032,36 @@ final class EditorViewModel: ObservableObject {
     func deleteLayer(at index: Int) {
         guard document.layers.count > 1, document.layers.indices.contains(index) else { return }
         snapshot()
-        document.layers.remove(at: index)
-        document.activeLayerIndex = min(document.activeLayerIndex, document.layers.count - 1)
+        let selected = document.layers[activeIndex].id
+        document.layers.removePromotingChildren(at: index)
+        document.activeLayerIndex = document.layers.firstIndex(where: { $0.id == selected })
+            ?? min(index, document.layers.count - 1)
+        invalidateLayerImage(nil)
     }
 
     func moveLayer(from source: IndexSet, to destination: Int) {
+        guard let first = source.first, document.layers.indices.contains(first) else { return }
         commitPendingShape()
         commitSelection()
-        let id = document.layers[activeIndex].id
+        let layers = document.layers
+        let id = layers[activeIndex].id
+        let parent = layers[first].parentID
+        let siblings = layers.indices.filter { layers[$0].parentID == parent }
+        var moving = IndexSet()
+        for i in source where siblings.contains(i) {
+            moving.insert(integersIn: layers.subtree(at: i))
+        }
+        // Snap a drop inside another family to its nearest sibling boundary.
+        let end = layers.subtree(at: siblings.last ?? first).upperBound
+        let boundaries = siblings + [end]
+        let target = destination > first
+            ? (boundaries.first { $0 >= destination } ?? end)
+            : (boundaries.last { $0 <= destination } ?? siblings.first ?? first)
+        var reordered = layers
+        reordered.move(fromOffsets: moving, toOffset: target)
+        guard reordered.map(\.id) != layers.map(\.id) else { return }
         snapshot()
-        document.layers.move(fromOffsets: source, toOffset: destination)
+        document.layers = reordered
         if let i = document.layers.firstIndex(where: { $0.id == id }) { document.activeLayerIndex = i }
         invalidateLayerImage(nil)
     }
@@ -1009,7 +1143,7 @@ final class EditorViewModel: ObservableObject {
         document.layers[index - 1].effects = nil
         document.layers[index - 1].imageData = merged.pngData()
         document.layers[index - 1].drawing = PKDrawing()
-        document.layers.remove(at: index)
+        document.layers.removePromotingChildren(at: index)
         document.activeLayerIndex = index - 1
         invalidateLayerImage(nil)
         layerThumbCache.removeAll()
@@ -1065,7 +1199,7 @@ final class EditorViewModel: ObservableObject {
         // bands and fills look broken on any non-blank paper.
         // A Fill Reference layer supplies the boundaries on its own (lines on
         // one layer, colour on another).
-        let refs = document.layers.filter { $0.isFillReference == true && $0.isVisible }
+        let refs = document.layers.renderedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
                                         includeBackground: false, scale: 1)
@@ -1133,7 +1267,7 @@ final class EditorViewModel: ObservableObject {
     private var lastSprinklePoint: CGPoint?
 
     /// A particle brush is active: drawing with it, or erasing with it.
-    var isStampActive: Bool { activeBrush.isStamp && (toolMode == .draw || isBrushErasing) }
+    var isStampActive: Bool { !drawsSolidColour && activeBrush.isStamp && (toolMode == .draw || isBrushErasing) }
 
     /// Scatter particles along the drag. `point` is in canvas coordinates;
     /// `displayScale` converts the nominal brush size to canvas pixels so the

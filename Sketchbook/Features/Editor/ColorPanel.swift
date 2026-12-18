@@ -167,42 +167,54 @@ struct ColorPanel: View {
     @State private var lastWritten = ""
     @State private var hexText = ""
     @State private var initial: Color = .black
+    @State private var wheelDragging = false
     @State private var importingPalette = false
     @State private var palettePhoto: PhotosPickerItem?
     @State private var paletteShare: SharePayload?
     @State private var paletteError: String?
     @State private var paletteBusy = false
+    @AppStorage("discPalette") private var discPaletteKey = "Dreamy Island"
+    @Environment(\.colorScheme) private var scheme
 
     private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
     private var harmony: HarmonyKind { HarmonyKind(rawValue: harmonyRaw) ?? .complementary }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                modePicker
-                Group {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if mode == .disc { discHeader } else { header }
                     switch mode {
-                    case .disc: discMode
+                    case .disc:
+                        discMode
+                        discHistory
+                        discPalette
                     case .classic: classicMode
                     case .harmony: harmonyMode
                     case .value: valueMode
                     case .palettes: palettesMode
                     }
+                    if mode != .disc { recentRow }
                 }
-                .frame(maxWidth: .infinity)
-                recentRow
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
             }
-            .padding(16)
+            .id(mode)
+            Divider()
+            modePicker.padding(8).background(Theme.surface)
         }
-        .background(Theme.background)
+        .background(mode == .disc ? Color(hex: "#142035") : Theme.background)
+        .environment(\.colorScheme, mode == .disc ? .dark : scheme)
         .onAppear {
             initial = vm.color
             pull(UIColor(vm.color))
         }
         .onChange(of: UIColor(vm.color).hexString + "\(UIColor(vm.color).cgColor.alpha)") { _, _ in
             let ui = UIColor(vm.color)
-            if ui.hexString + "\(ui.cgColor.alpha)" != lastWritten { pull(ui) }
+            if ui.hexString + "\(ui.cgColor.alpha)" != lastWritten {
+                initial = hsba.color
+                pull(ui)
+            }
         }
     }
 
@@ -223,6 +235,7 @@ struct ColorPanel: View {
     }
 
     private func set(hex: String) {
+        if UIColor(vm.color).hexString != hex { initial = vm.color }
         // Push the exact hex colour (not the HSB round trip) so the value the user typed
         // or tapped is the value that paints.
         let ui = UIColor(hex: hex).withAlphaComponent(hsba.a)
@@ -246,22 +259,26 @@ struct ColorPanel: View {
                 .foregroundStyle(Theme.ink)
                 .accessibilityIdentifier("currentColorHex")
             Spacer(minLength: 0)
-            Button {
-                vm.toggleEyedropper()
-            } label: {
-                Image(systemName: "eyedropper")
-                    .font(.title3)
-                    .foregroundStyle(vm.eyedropperArmed ? Color.white : Theme.primary)
-                    .frame(width: 44, height: 44)
-                    .background(vm.eyedropperArmed ? Theme.primary : Theme.primary.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("colorPanelEyedropper")
-            .accessibilityLabel("Eyedropper")
-            .accessibilityValue(vm.eyedropperArmed ? "On" : "Off")
-            .accessibilityHint("Touch the canvas to pick a colour")
+            eyedropperButton
         }
+    }
+
+    private var eyedropperButton: some View {
+        Button {
+            vm.toggleEyedropper()
+        } label: {
+            Image(systemName: "eyedropper")
+                .font(.title3)
+                .foregroundStyle(vm.eyedropperArmed ? Color.white : Theme.primary)
+                .frame(width: 44, height: 44)
+                .background(vm.eyedropperArmed ? Theme.primary : Theme.primary.opacity(0.1),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("colorPanelEyedropper")
+        .accessibilityLabel("Eyedropper")
+        .accessibilityValue(vm.eyedropperArmed ? "On" : "Off")
+        .accessibilityHint("Touch the canvas to pick a colour")
     }
 
     private var modePicker: some View {
@@ -270,7 +287,7 @@ struct ColorPanel: View {
                 Button { modeRaw = m.rawValue } label: {
                     VStack(spacing: 2) {
                         Image(systemName: m.systemImage).font(.body)
-                        Text(m.title).font(.caption2)
+                        Text(m.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(mode == m ? .white : Theme.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -286,21 +303,122 @@ struct ColorPanel: View {
 
     // MARK: - Disc: hue ring + saturation/brightness disc (Procreate-style)
 
+    private var discHeader: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Colours").font(.headline)
+                Text(hsba.uiColor.hexString).font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("currentColorHex")
+            }
+            Spacer()
+            eyedropperButton
+            Button {
+                let previous = initial
+                initial = vm.color
+                push(HSBA(UIColor(previous), keepingHue: hsba.h), exact: UIColor(previous))
+            } label: {
+                RoundedRectangle(cornerRadius: 6).fill(initial).frame(width: 40, height: 26)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.4)))
+                    .frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Previous colour")
+            RoundedRectangle(cornerRadius: 6).fill(hsba.color).frame(width: 40, height: 26)
+                .colourHighlight(true, shape: RoundedRectangle(cornerRadius: 6))
+                .accessibilityLabel("Current colour")
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var discHistory: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("History").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Clear") { vm.clearColourHistory() }
+                    .font(.caption).buttonStyle(.bordered).disabled(vm.recentColors.isEmpty)
+                    .accessibilityLabel("Clear colour history")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(vm.recentColors, id: \.self) { hex in
+                        discSwatch(hex, label: "Recent colour").frame(width: 32)
+                    }
+                    ForEach(0..<max(0, 10 - vm.recentColors.count), id: \.self) { _ in
+                        Color.white.opacity(0.09).frame(width: 32, height: 32)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("recentColors")
+    }
+
+    private func discSwatch(_ hex: String, label: String) -> some View {
+        RoundedRectangle(cornerRadius: 3).fill(Color(hex: hex)).frame(height: 32)
+            .swatchTap("\(label) \(hex)") { set(hex: hex) }
+            .colourHighlight(UIColor(vm.color).hexString == hex, shape: RoundedRectangle(cornerRadius: 3))
+    }
+
+    private var discPalette: some View {
+        // Built-in IDs are regenerated on launch. Custom IDs survive renames.
+        let builtIns = PaletteStore.builtIn
+        let selected = store.palettes.first { $0.id.uuidString == discPaletteKey }
+            ?? builtIns.first { $0.name == discPaletteKey } ?? builtIns[0]
+        return VStack(alignment: .leading, spacing: 5) {
+            Menu {
+                Picker("Active palette", selection: $discPaletteKey) {
+                    ForEach(store.palettes) { Text($0.name).tag($0.id.uuidString) }
+                    ForEach(builtIns) { Text($0.name).tag($0.name) }
+                }
+                Button("Manage Palettes") { modeRaw = ColorPanelMode.palettes.rawValue }
+            } label: {
+                HStack {
+                    Text(selected.name).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption)
+                    Spacer()
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Active palette")
+            .accessibilityValue(selected.name)
+            if selected.colors.isEmpty {
+                Text("Add colours in Palettes.").font(.caption)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+                ForEach(Array(selected.colors.enumerated()), id: \.offset) { _, hex in
+                    discSwatch(hex, label: "Swatch")
+                }
+            }
+        }
+    }
+
+    private func beginWheelDrag() {
+        if !wheelDragging {
+            initial = vm.color
+            wheelDragging = true
+        }
+    }
+
     private var discMode: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, 300)
-            let ring: CGFloat = 26
+            let side = min(geo.size.width, geo.size.height)
+            let ring = side * 0.15
             let r = side / 2
             let inner = (r - ring - 12) * 2
             ZStack {
                 Circle()
-                    .strokeBorder(AngularGradient(colors: hueStops, center: .center), lineWidth: ring)
+                    .strokeBorder(AngularGradient(colors: Array(hueStops.reversed()), center: .center), lineWidth: ring)
                     .frame(width: side, height: side)
                     .contentShape(Circle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
+                        beginWheelDrag()
                         let a = atan2(v.location.y - r, v.location.x - r)
-                        push(hsba.withHue(Double(a) / (2 * .pi)))
-                    })
+                        push(hsba.withHue(-Double(a) / (2 * .pi)))
+                    }.onEnded { _ in wheelDragging = false })
                     .accessibilityElement()
                     .accessibilityLabel("Hue ring")
                     .accessibilityValue("\(Int(hsba.h * 360)) degrees")
@@ -308,8 +426,9 @@ struct ColorPanel: View {
                         push(hsba.withHue(hsba.h + (dir == .increment ? 1 : -1) / 36))
                     }
                 knob(Color(hue: hsba.h, saturation: 1, brightness: 1))
+                    .scaleEffect(ring / 29)
                     .position(x: r + (r - ring / 2) * cos(hsba.h * 2 * .pi),
-                              y: r + (r - ring / 2) * sin(hsba.h * 2 * .pi))
+                              y: r - (r - ring / 2) * sin(hsba.h * 2 * .pi))
                     .allowsHitTesting(false)
                 sbDisc(diameter: inner)
                     .position(x: r, y: r)
@@ -317,7 +436,9 @@ struct ColorPanel: View {
             .frame(width: side, height: side)
             .frame(maxWidth: .infinity)
         }
-        .frame(height: 300)
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: 320)
+        .frame(maxWidth: .infinity)
     }
 
     /// Saturation × brightness on a disc: the SB square stretched onto a circle
@@ -335,8 +456,8 @@ struct ColorPanel: View {
         .clipShape(Circle())
         .overlay(Circle().stroke(.black.opacity(0.25), lineWidth: 1))
         .overlay(
-            Circle().stroke(.white, lineWidth: 4)
-                .frame(width: 34, height: 34)
+            Circle().stroke(.white, lineWidth: 2)
+                .frame(width: 18, height: 18)
                 .background(Circle().fill(hsba.color.opacity(1)))
                 .overlay(Circle().stroke(.black.opacity(0.3), lineWidth: 1).padding(-2))
                 .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
@@ -345,12 +466,13 @@ struct ColorPanel: View {
         )
         .contentShape(Circle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            beginWheelDrag()
             let sb = DiscMapping.sb(u: (v.location.x - rad) / rad, v: (v.location.y - rad) / rad)
             var c = hsba
             c.s = sb.s
             c.b = sb.b
             push(c)
-        })
+        }.onEnded { _ in wheelDragging = false })
         .accessibilityElement()
         .accessibilityLabel("Saturation and brightness")
         .accessibilityValue("Saturation \(Int(hsba.s * 100)) percent, brightness \(Int(hsba.b * 100)) percent")

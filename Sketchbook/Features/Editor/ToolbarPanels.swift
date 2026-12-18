@@ -424,7 +424,7 @@ struct LayersPanel: View {
                                      if !embedded { dismiss() }
                                  })
                     }
-                    .onDelete { offsets in offsets.forEach { vm.deleteLayer(at: $0) } }
+                    .onDelete { offsets in offsets.reversed().forEach { vm.deleteLayer(at: $0) } }
                     .onMove { source, dest in vm.moveLayer(from: source, to: dest) }
                 }
                 Text("\(vm.document.layers.count) of \(vm.document.layerLimit) layers. "
@@ -493,6 +493,10 @@ struct LayerRow: View {
     var onMoveText: () -> Void = {}
 
     var body: some View {
+        let depth = vm.document.layers.depth(at: index)
+        let next = vm.document.layers.subtree(at: index).upperBound
+        let hasNext = next < vm.document.layers.count && vm.document.layers[next].parentID == layer.parentID
+        let hasPrevious = vm.document.layers.prefix(index).contains { $0.parentID == layer.parentID }
         HStack(spacing: 10) {
             Button {
                 vm.document.layers[index].isVisible.toggle()
@@ -502,11 +506,17 @@ struct LayerRow: View {
             }
             .buttonStyle(.plain)
 
+            if depth > 0 {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.caption).foregroundStyle(Theme.primary)
+                    .padding(.leading, CGFloat(min(depth - 1, 3)) * 6)
+                    .accessibilityLabel("Sublayer, level \(depth)")
+            }
             // Procreate-style content preview.
             Image(uiImage: vm.layerThumbnail(index))
                 .resizable()
                 .scaledToFit()
-                .frame(width: 44, height: 34)
+                .frame(width: depth > 0 ? 30 : 44, height: 34)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -565,6 +575,17 @@ struct LayerRow: View {
             }
             Menu {
                 Button(action: onOptions) { Label("Layer Options…", systemImage: "slider.horizontal.3") }
+                if !layer.isReference {
+                    Button { vm.addSublayer(to: index) } label: {
+                        Label("Add Sublayer", systemImage: "plus.square.on.square")
+                    }
+                    .disabled(!vm.canAddLayer)
+                }
+                if layer.parentID != nil {
+                    Button { vm.detachSublayer(at: index) } label: {
+                        Label("Move to Top Level", systemImage: "arrow.turn.up.left")
+                    }
+                }
                 if index > 0 {
                     Button { vm.toggleClipping(index) } label: {
                         Label(layer.isClipped == true ? "Release Clipping Mask" : "Clipping Mask",
@@ -594,13 +615,13 @@ struct LayerRow: View {
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
                 Menu("Arrange") {
                     Button("Bring to Front") { vm.moveLayer(from: IndexSet(integer: index), to: vm.document.layers.count) }
-                        .disabled(index == vm.document.layers.count - 1)
-                    Button("Bring Forward") { vm.moveLayer(from: IndexSet(integer: index), to: index + 2) }
-                        .disabled(index == vm.document.layers.count - 1)
+                        .disabled(!hasNext)
+                    Button("Bring Forward") { vm.moveLayer(from: IndexSet(integer: index), to: next + 1) }
+                        .disabled(!hasNext)
                     Button("Send Backward") { vm.moveLayer(from: IndexSet(integer: index), to: index - 1) }
-                        .disabled(index == 0)
+                        .disabled(!hasPrevious)
                     Button("Send to Back") { vm.moveLayer(from: IndexSet(integer: index), to: 0) }
-                        .disabled(index == 0)
+                        .disabled(!hasPrevious)
                 }
                 Button(action: onGroup) { Label("Move to Group…", systemImage: "folder.badge.plus") }
                 if layer.groupName != nil {

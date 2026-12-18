@@ -28,7 +28,7 @@ struct LayerBatchView: View {
                     let fit = min(geo.size.width / size.width, geo.size.height / size.height)
                     ZStack {
                         Color(hex: vm.document.backgroundHex)
-                        ForEach(vm.document.layers) { layer in
+                        ForEach(vm.document.layers.renderedLayers) { layer in
                             if let image = previews[layer.id], layer.isVisible {
                                 let moving = ids.contains(layer.id)
                                 Image(uiImage: image).resizable()
@@ -74,7 +74,7 @@ struct LayerBatchView: View {
             }
             .onAppear {
                 let ratio = min(1, 500 / max(size.width, size.height))
-                for l in vm.document.layers where l.isVisible {
+                for l in vm.document.layers.renderedLayers where l.isVisible {
                     previews[l.id] = l.applyingEffects(to: LayerCompositor.renderLayer(l, size: size, scale: ratio))
                 }
             }

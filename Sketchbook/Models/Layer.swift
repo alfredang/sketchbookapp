@@ -19,6 +19,9 @@ struct Layer: Identifiable, Codable, Equatable {
     var isReference: Bool
     /// Optional group name for organizing layers (nil = ungrouped).
     var groupName: String?
+    /// Parents precede their contiguous descendants in the paint stack.
+    /// Older sketches decode with every layer at the root.
+    var parentID: UUID?
     /// Vector shapes baked into this layer, kept so the fill tool can
     /// tap-to-fill them later. Optional so pre-1.4 documents still decode.
     var placedShapes: [PlacedShape]?
