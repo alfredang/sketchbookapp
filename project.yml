@@ -1,4 +1,8 @@
 name: Sketchbook
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.21
 options:
   bundleIdPrefix: com.tertiaryinfotech
   deploymentTarget:
@@ -20,6 +24,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - Sketchbook
+    dependencies:
+      - package: ZIPFoundation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tertiaryinfotech.sketchbookapp
@@ -29,6 +35,17 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+  SketchbookTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - SketchbookTests
+    dependencies:
+      - target: Sketchbook
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tertiaryinfotech.sketchbookapp.tests
+        GENERATE_INFOPLIST_FILE: YES
   SketchbookUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -47,10 +64,12 @@ schemes:
     build:
       targets:
         Sketchbook: all
+        SketchbookTests: [test]
         SketchbookUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
+        - SketchbookTests
         - SketchbookUITests

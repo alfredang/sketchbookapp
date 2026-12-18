@@ -196,6 +196,22 @@ final class V18FeatureUITests: XCTestCase {
 
     // MARK: - 4. Colour panel
 
+    func testDuplicateBuiltInPalette() {
+        let app = launchNewSketch()
+        openColourPanel(app, mode: "Palettes")
+        XCTAssertTrue(app.buttons["Import"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["From Photo"].firstMatch.exists)
+        let menu = app.buttons["More options for Essentials"].firstMatch
+        reveal(app, menu)
+        tapWhenHittable(app, menu)
+        let duplicate = app.buttons["Duplicate"].firstMatch
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 3))
+        duplicate.tap()
+        let copy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete Essentials copy'")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 3))
+        XCTAssertTrue(menu.exists)
+    }
+
     func testColourPanelModes() {
         let app = launchNewSketch()
         openColourPanel(app, mode: "Disc")

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// Hue / saturation / brightness / alpha, kept separately from `Color` so the
 /// hue survives at zero saturation or brightness while dragging.
@@ -95,6 +97,13 @@ final class PaletteStore: ObservableObject {
         ColorPalette(name: "Pastel", colors: ["#F8B4C4", "#F9D2A7", "#FAF0A0", "#BDE6B6", "#A8D8F0", "#CDB8EE"]),
         ColorPalette(name: "Earth", colors: ["#3B2A20", "#6B4A35", "#9A6B4C", "#C39A73", "#DFC4A0", "#F1E6D3"]),
         ColorPalette(name: "Greys", colors: ["#000000", "#2B2B2B", "#555555", "#808080", "#AAAAAA", "#D5D5D5", "#FFFFFF"]),
+        ColorPalette(name: "Dreamy Island", colors: ["#19394A", "#367B78", "#82C6BB", "#A6AFD8", "#F2B6BB", "#FFD89D", "#FFF5D6"]),
+        ColorPalette(name: "Moonlit Lake", colors: ["#10152E", "#232C57", "#384C87", "#526EB3", "#85AFE1", "#BADFED", "#EDF8FF"]),
+        ColorPalette(name: "Wildflowers", colors: ["#35482E", "#879C55", "#F4CA52", "#FFF0BF", "#F39194", "#C44970", "#754189"]),
+        ColorPalette(name: "Skin Tones", colors: ["#381F1B", "#61372C", "#8E5039", "#B77551", "#D89C72", "#EFBF99", "#FBE0CA"]),
+        ColorPalette(name: "Neon City", colors: ["#160F32", "#5530CF", "#AE43FF", "#FF369B", "#FF8652", "#C0FF45", "#2FF7EA"]),
+        ColorPalette(name: "Desert Canyon", colors: ["#49243F", "#893F42", "#C56342", "#E69B5B", "#F5D49B", "#9DBDB8", "#427B8C"]),
+        ColorPalette(name: "Vintage Print", colors: ["#283A3B", "#40756E", "#A5B395", "#F2E3C3", "#D9A340", "#BF5543", "#753A39"]),
     ]
 
     private init() {
@@ -110,6 +119,18 @@ final class PaletteStore: ObservableObject {
 
     func newPalette(with hex: String?) {
         palettes.append(ColorPalette(name: "Palette \(palettes.count + 1)", colors: hex.map { [$0] } ?? []))
+    }
+
+    func addCopy(_ palette: ColorPalette, duplicate: Bool = false) {
+        let base = duplicate ? "\(palette.name) copy" : palette.name
+        var name = base
+        var suffix = 2
+        let used = Set((Self.builtIn + palettes).map { $0.name.lowercased() })
+        while used.contains(name.lowercased()) {
+            name = "\(base) \(suffix)"
+            suffix += 1
+        }
+        palettes.insert(ColorPalette(name: name, colors: palette.colors), at: 0)
     }
 }
 
@@ -146,6 +167,11 @@ struct ColorPanel: View {
     @State private var lastWritten = ""
     @State private var hexText = ""
     @State private var initial: Color = .black
+    @State private var importingPalette = false
+    @State private var palettePhoto: PhotosPickerItem?
+    @State private var paletteShare: SharePayload?
+    @State private var paletteError: String?
+    @State private var paletteBusy = false
 
     private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
     private var harmony: HarmonyKind { HarmonyKind(rawValue: harmonyRaw) ?? .complementary }
@@ -526,6 +552,19 @@ struct ColorPanel: View {
                 } label: { Label("New Palette", systemImage: "plus") .font(.subheadline) }
                 .accessibilityLabel("New palette")
             }
+            HStack(spacing: 12) {
+                Button { importingPalette = true } label: {
+                    Label("Import", systemImage: "folder")
+                }
+                PhotosPicker(selection: $palettePhoto, matching: .images) {
+                    Label("From Photo", systemImage: "photo")
+                }
+                if paletteBusy { ProgressView().controlSize(.small) }
+            }
+            .font(.subheadline)
+            .disabled(paletteBusy)
+            Text("Import a .swatches file or choose an image to extract up to 14 colours.")
+                .font(.caption).foregroundStyle(Theme.mutedInk)
             if store.palettes.isEmpty {
                 Text("Create a palette to keep colours you use often. It starts with the current colour.")
                     .font(.caption).foregroundStyle(Theme.mutedInk)
@@ -538,6 +577,32 @@ struct ColorPanel: View {
                 paletteView(palette, editable: false)
             }
         }
+        .fileImporter(isPresented: $importingPalette, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                importPalette { try PaletteTransfer.read(url) }
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { paletteError = error.localizedDescription }
+            }
+        }
+        .onChange(of: palettePhoto) { _, item in
+            guard let item else { return }
+            palettePhoto = nil
+            importPalette {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    throw PaletteTransfer.Failure.format
+                }
+                return try PaletteTransfer.photo(data)
+            }
+        }
+        .sheet(item: $paletteShare) { payload in
+            ActivityShareSheet(items: [payload.url])
+                .onDisappear { try? FileManager.default.removeItem(at: payload.url.deletingLastPathComponent()) }
+        }
+        .alert("Palette error", isPresented: Binding(get: { paletteError != nil },
+                                                   set: { if !$0 { paletteError = nil } })) {
+            Button("OK", role: .cancel) { paletteError = nil }
+        } message: { Text(paletteError ?? "") }
         .alert("Rename Palette", isPresented: $renamingPalette) {
             TextField("Name", text: $paletteName)
             Button("Save") {
@@ -549,6 +614,40 @@ struct ColorPanel: View {
             }
             Button("Cancel", role: .cancel) { renameID = nil }
         }
+    }
+
+    private func importPalette(_ load: @escaping @Sendable () async throws -> ColorPalette) {
+        paletteBusy = true
+        Task { @MainActor in
+            defer { paletteBusy = false }
+            do {
+                let palette = try await Task.detached(priority: .userInitiated) { try await load() }.value
+                store.addCopy(palette)
+                vm.showToast("Palette added to My Palettes")
+            } catch { paletteError = error.localizedDescription }
+        }
+    }
+
+    private func paletteMenu(_ palette: ColorPalette) -> some View {
+        Menu {
+            Button { store.addCopy(palette, duplicate: true) } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+            Button {
+                do { paletteShare = SharePayload(url: try PaletteTransfer.export(palette)) }
+                catch { paletteError = error.localizedDescription }
+            } label: {
+                Label("Share .swatches", systemImage: "square.and.arrow.up")
+            }
+            .disabled(palette.colors.isEmpty)
+            ShareLink(item: ([palette.name] + palette.colors).joined(separator: "\n")) {
+                Label("Share hex codes", systemImage: "number")
+            }
+            .disabled(palette.colors.isEmpty)
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(width: 32, height: 36)
+        }
+        .accessibilityLabel("More options for \(palette.name)")
     }
 
     private func paletteView(_ palette: ColorPalette, editable: Bool) -> some View {
@@ -576,9 +675,10 @@ struct ColorPanel: View {
                     } label: { Image(systemName: "trash") }
                     .accessibilityLabel("Delete \(palette.name)")
                 }
+                paletteMenu(palette)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
-                ForEach(Array(palette.colors.enumerated()), id: \.offset) { _, hex in
+                ForEach(Array(palette.colors.enumerated()), id: \.offset) { index, hex in
                     RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: hex))
                         .frame(height: 32)
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
@@ -588,8 +688,10 @@ struct ColorPanel: View {
                     .contextMenu {
                         if editable {
                             Button(role: .destructive) {
-                                if let i = store.palettes.firstIndex(where: { $0.id == palette.id }) {
-                                    store.palettes[i].colors.removeAll { $0 == hex }
+                                if let i = store.palettes.firstIndex(where: { $0.id == palette.id }),
+                                   store.palettes[i].colors.indices.contains(index),
+                                   store.palettes[i].colors[index] == hex {
+                                    store.palettes[i].colors.remove(at: index)
                                 }
                             } label: { Label("Remove Colour", systemImage: "minus.circle") }
                         }

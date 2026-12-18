@@ -24,6 +24,16 @@ Tick each item after verifying it on the device.
 
 - [ ] (#36) Use the same stamp diameter for the sidebar and the canvas. Check Studio stamps at different zoom levels. Individual particles can vary with jitter and scatter.
 
+- [ ] (#38) Expand the built-in colour library from 7 to 14 palettes. Verify that the seven new palettes appear after Greys, tapping a swatch highlights it, and saved custom palettes remain available.
+
+- [ ] (#39) Duplicate built-in and custom palettes into My Palettes. Verify that editing a copy leaves its source untouched.
+
+- [ ] (#40) Import a Procreate .swatches file from Files. Test a palette with empty slots and one with repeated colours.
+
+- [ ] (#41) Generate up to 14 colours from Photos or an image in Files. Verify that transparent backgrounds are ignored.
+
+- [ ] (#42) Share a palette as a .swatches file or hex codes. Reimport the file on a second device and check the colour order.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at sizes 1, 30 and 60 with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

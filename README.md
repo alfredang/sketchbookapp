@@ -30,7 +30,8 @@ A natural drawing studio for **iPad & iPhone** — sketch with pressure-sensitiv
 | 🤌 **Quick gestures** | Two-finger tap = undo, three-finger tap = redo (Procreate-style) |
 | 📱 **iPad side panel** | Collapsible, tabbed inspector (Brushes / Shapes / Adjustments / Color / Layers) — pickers open here, never over the canvas |
 | 📏 **Size & opacity** | Labelled Size / Opacity sidebar on the canvas edge with a live size and opacity preview and an Eyedropper button; iPad top bar has a brush size menu with presets |
-| 🎨 **Colour panel** | Procreate-style **Disc** (hue ring around a round saturation / brightness disc), Classic, Harmony, Value (HSB / RGB / hex) and Palettes, recent colours, **Colour Drop** (drag the colour onto the canvas to fill) and an **eyedropper** with loupe |
+| 🎨 **Colour panel** | Disc, Classic, Harmony, Value (HSB / RGB / hex), 14 built-in palettes, custom palettes, recent colours, Colour Drop and an eyedropper with loupe |
+| **My Palettes** | Use **Import** for a .swatches file or image, or **From Photo** to extract up to 14 colours on device. Open **…** beside any palette to duplicate it, share a .swatches file or send hex codes. Palettes store RGB hex values. Empty slots, opacity and embedded colour profiles are not retained. |
 | 🪣 **Color fill** | Tap-again colour dialog on the fill tool; vector-fills placed shapes, scanline flood-fill everywhere else (template lines never fence fills) |
 | 🧽 **Eraser** | Hold Eraser to use the current drawing brush with independent eraser size and opacity. Tap the active eraser to choose a library brush or Standard Eraser. Brush erasing also works on fills and photos. |
 | 👆 **Smudge** | Drag paint around like a wet finger, with adjustable size and strength (soft blend to full pull); one undo step per stroke |
