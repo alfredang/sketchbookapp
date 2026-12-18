@@ -133,7 +133,7 @@ final class V19FeatureUITests: XCTestCase {
             let size = app.buttons["Brush size"].firstMatch
             XCTAssertTrue(size.waitForExistence(timeout: 3), "no size dropdown in the top bar")
             size.tap()
-            let p24 = app.buttons["24 pt"].firstMatch
+            let p24 = app.buttons["24"].firstMatch
             XCTAssertTrue(p24.waitForExistence(timeout: 3))
             shot("07-size-menu")
             p24.tap()

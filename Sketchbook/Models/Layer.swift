@@ -17,8 +17,10 @@ struct Layer: Identifiable, Codable, Equatable {
     var imageData: Data?
     /// When true this is a non-printing tracing reference and is excluded from exports.
     var isReference: Bool
-    /// Optional group name for organizing layers (nil = ungrouped).
+    /// Pre-1.12 group label; migrated into `groupID` (`Page.normalizeGroups`).
     var groupName: String?
+    /// The innermost `LayerGroup` holding this layer (nil = top level, 1.12).
+    var groupID: UUID?
     /// Vector shapes baked into this layer, kept so the fill tool can
     /// tap-to-fill them later. Optional so pre-1.4 documents still decode.
     var placedShapes: [PlacedShape]?

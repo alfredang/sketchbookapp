@@ -1277,7 +1277,8 @@ struct EditorView: View {
     /// coordinator so delayed PencilKit callbacks cannot overwrite another page.
     @ViewBuilder
     private func layerStack(cs: CGSize, disp: CGSize, zf: CGFloat, off: CGPoint) -> some View {
-        let layers = vm.document.layers
+        // Group visibility / opacity folded in (same indices as layers).
+        let layers = vm.document.resolvedLayers
         let active = vm.activeIndex
         let activeLayer = layers.indices.contains(active) ? layers[active] : nil
 

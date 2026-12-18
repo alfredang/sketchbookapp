@@ -59,7 +59,39 @@ struct ShapesPickerContent: View {
                     }
                     .tint(Theme.primary)
                     if vm.shapeFillEnabled {
-                        ColorPicker("Fill color", selection: $vm.shapeFillColor, supportsOpacity: true)
+                        Picker("Fill style", selection: $vm.shapeFillStyle) {
+                            ForEach(FillStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("shapeFillStyle")
+                        if vm.shapeFillStyle == .solid {
+                            ColorPicker("Fill color", selection: $vm.shapeFillColor, supportsOpacity: true)
+                        } else {
+                            if vm.fillGradientID == nil {
+                                ColorPicker("From", selection: $vm.shapeFillColor, supportsOpacity: true)
+                                ColorPicker("To", selection: $vm.fillEndColor, supportsOpacity: true)
+                            }
+                            Menu {
+                                Button("My colours") { vm.fillGradientID = nil }
+                                ForEach(GradientLibrary.shared.all) { g in
+                                    Button(g.name) { vm.fillGradientID = g.id }
+                                }
+                            } label: {
+                                HStack {
+                                    Text("Gradient").font(.subheadline).foregroundStyle(Theme.ink)
+                                    Spacer()
+                                    Text(GradientLibrary.shared.all.first { $0.id == vm.fillGradientID }?.name ?? "My colours")
+                                        .font(.subheadline).foregroundStyle(Theme.primary)
+                                }
+                            }
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(LinearGradient(gradient: vm.shapeGradientPreview,
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(height: 22)
+                                .accessibilityHidden(true)
+                            Text("Taps inside a shape with the Fill tool's Linear or Radial style also fill it with a gradient.")
+                                .font(.caption).foregroundStyle(Theme.mutedInk)
+                        }
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)

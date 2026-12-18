@@ -1,15 +1,18 @@
 # Changelog
 
 ## [1.11]
-- Strokes stay exactly as you draw them when you lift Apple Pencil. Pens, pencils, markers, charcoal and pastels now draw directly with Apple Pencil, the way Procreate does: press harder for a bigger, darker line, and tilt a pencil to shade with its side. Brushes with effects, such as glow and sparkle trails, also keep their line when you lift.
-- New Sketch has many more canvas sizes, like Procreate: Screen Size, print sizes at 300 DPI (A5, A4, A3, US Letter, Legal, Tabloid, 4 x 6, 5 x 7 and 8 x 10 photo, comic page), social sizes (Instagram square, portrait and story, YouTube thumbnail, X, Pinterest, Facebook, phone wallpaper), video sizes from HD to 4K Cinema, and large canvases up to 5000 x 5000 px.
-- Custom Size, like Procreate: set the width, height, DPI and maximum layers. Sizes can be in pixels, inches, centimetres or millimetres, and the screen shows the pixel size, print size and how many layers this device can hold at that size. Your sizes are kept under My Sizes (touch and hold one to delete it).
-- A sketch keeps its DPI: shared PNG, JPEG and PDF files print at the size you made them for.
-- The Layers panel shows how many layers the page has out of its maximum, and stops adding layers at the limit.
-- Large canvases zoom in further for fine detail.
-- New Smudge tool: drag paint around like a wet finger. Set its size and strength, from a soft blend to a full pull. Each smudge stroke is one undo step.
-- Erase with any brush, like Procreate: tap the Eraser again to open its brush library and erase with an airbrush, a pencil, charcoal, a spray can or any other brush, so you can draw with one brush and erase with another for soft fades, grainy edges and speckled highlights. The eraser keeps its own brush, size and opacity, separate from the brush you draw with. A brush eraser works on fills and photos as well as strokes, and flattens the layer it erases; the Standard Eraser keeps strokes editable.
-- The Disc colour picker is now round, like Procreate: a hue ring around a circular disc, with white at the upper left, the pure colour at the upper right and black along the bottom.
+- What you draw is what you get: nothing about a stroke changes when you lift Apple Pencil. Marker and watercolor brushes no longer darken or blend into the paint beneath, and every brush still responds to pressure.
+- Layer groups: drag a layer onto another to group them, nest groups inside groups, and drag layers in or out to rearrange. Collapse a group, hide it, or set its opacity in one place.
+- Gradient fill: the Fill tool and Shapes can fill with a linear or radial gradient, from two colours or the Gradient Library. Tap to fill an area or shape, or drag to aim the gradient.
+- Step-by-step tutorials, starting with Cute Panda.
+- 180 Studio brushes in 18 categories alongside the Classic set. Touch and hold the Eraser to erase with your current brush. Redo sits next to Undo on iPad.
+- Colour: an Eyedropper in every colour mode, exact HSB and RGB entry, 14 built-in palettes, rename and duplicate palettes, import Procreate .swatches files, make a palette from a photo, and share palettes.
+- Layers: arrange layers front to back, set any opacity, and move, resize or rotate several layers together. Filters and painting styles can be stacked, removed one by one or reset.
+- Floating reference photo, movable perspective guides, zoom out below fit to judge a poster at thumbnail size, and a contact sheet export of several pages.
+- New Sketch has many more canvas sizes (print at 300 DPI, social, video up to 4K and large canvases up to 5000 x 5000 px) and Custom Size in pixels, inches, centimetres or millimetres with DPI and maximum layers. Shared files keep the sketch's DPI.
+- New Smudge tool, and erase with any brush for soft fades and grainy edges.
+- Undone strokes no longer come back with the next stroke.
+- Shape Snap is now off by default; turn it on in the Actions menu.
 
 ## [1.10]
 - Quick strokes drawn one after another no longer leave a duplicate line or lose a stroke: each stroke now keeps exactly the line you drew.

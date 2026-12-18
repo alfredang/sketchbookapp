@@ -7,7 +7,8 @@ extension BrushType {
     /// Pencil, crayon and watercolor ink: strokes stay exactly as PencilKit
     /// drew them (see `PKInk.keepsNativePoints`), so smoothing, taper and the
     /// pressure / speed dynamics don't apply.
-    var keepsNativePoints: Bool { [.pencil, .crayon, .watercolor].contains(inkType) }
+    // Watercolor brushes paint with pen ink since 1.12 (`OpaqueInk`).
+    var keepsNativePoints: Bool { [.pencil, .crayon].contains(inkType) }
 
     /// Plain brushes (no effects, no particles) draw directly with PencilKit,
     /// like Procreate's one-engine strokes: Apple Pencil pressure and tilt

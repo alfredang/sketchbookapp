@@ -34,7 +34,7 @@ final class ReplayPlayer: ObservableObject {
     private var cache: [Int: (count: Int, image: UIImage)] = [:]
 
     init(page: Page, canvasSize: CGSize, backgroundHex: String, template: TemplateKind) {
-        let visible = page.layers.filter { $0.isVisible && !$0.isReference }
+        let visible = page.resolvedLayers.filter { $0.isVisible && !$0.isReference }
         layers = visible
         strokes = visible.map { $0.drawing.strokes }
         images = visible.map { $0.image }

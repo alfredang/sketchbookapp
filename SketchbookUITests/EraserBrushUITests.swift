@@ -81,6 +81,9 @@ final class EraserBrushUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["Standard Eraser"].firstMatch.waitForExistence(timeout: 5),
                       "the eraser's library should offer the Standard eraser")
+        // The library opens on the saved eraser brush's set (Studio after Lead Whisper).
+        let classic = app.buttons["Classic"].firstMatch
+        if classic.exists && !classic.isSelected { classic.tap(); sleep(1) }
         let cat = app.buttons["\(category) brushes"].firstMatch
         XCTAssertTrue(cat.waitForExistence(timeout: 5))
         cat.tap()
@@ -92,9 +95,11 @@ final class EraserBrushUITests: XCTestCase {
         if done.waitForExistence(timeout: 1.5) { done.tap(); sleep(1) }
     }
 
-    /// Strokes: an opaque Acrylic eraser (marker ink: finger width) cuts a band through a block of ink; the
-    /// rest of the block stays; one undo brings the band back. (A brush
-    /// erases at its own opacity: Hard Airbrush, 0.65, takes about half.)
+    /// Strokes: an opaque Acrylic eraser cuts a band through a block of ink; the
+    /// rest of the block stays; undo brings the band back, stroke by stroke.
+    /// (A brush erases at its own opacity: Hard Airbrush, 0.65, takes about half.)
+    /// 1.12: Acrylic paints with opaque pen ink, which follows pressure, and
+    /// synthetic touches draw it as a hairline, so each band is a few close strokes.
     func testBrushEraserCutsStrokesAndUndoes() {
         let app = launchNewSketch()
         for x in stride(from: 0.27, through: 0.34, by: 0.0025) {
@@ -109,8 +114,16 @@ final class EraserBrushUITests: XCTestCase {
         shot("1-drawn")
 
         chooseEraserBrush(app, category: "Painting", brush: "Acrylic")
-        drag(app, from: (0.20, 0.50), to: (0.42, 0.50))
-        sleep(1)
+        let offsets: [CGFloat] = [-0.012, -0.008, -0.004, 0, 0.004, 0.008, 0.012]
+        let eraseBand = { (y: CGFloat) in
+            for d in offsets { self.drag(app, from: (0.20, y + d), to: (0.42, y + d)) }
+            sleep(1)
+        }
+        let undoBand = {
+            for _ in offsets { app.buttons["Undo"].firstMatch.tap(); usleep(400_000) }
+            sleep(1)
+        }
+        eraseBand(0.50)
         shot("2-erased")
         let band = { (y: CGFloat) in self.canvasPeakBrightness(app, x: 0.305, yFrom: y - 0.02, yTo: y + 0.02) }
         let inkPeak = canvasPeakBrightness(app, x: 0.305, yFrom: 0.40, yTo: 0.44)
@@ -120,16 +133,13 @@ final class EraserBrushUITests: XCTestCase {
         XCTAssertGreaterThan(erased, inkPeak + 50, "the eraser brush should remove the ink (\(erased) vs \(inkPeak))")
         XCTAssertLessThan(untouched, paper - 80, "ink away from the eraser stroke stays")
 
-        // A second stroke elsewhere, then one undo removes only that one.
-        drag(app, from: (0.20, 0.62), to: (0.42, 0.62))
-        sleep(1)
+        // A second band elsewhere, then undoing its strokes removes only that one.
+        eraseBand(0.62)
         XCTAssertGreaterThan(band(0.62), inkPeak + 50)
-        app.buttons["Undo"].firstMatch.tap()
-        sleep(1)
+        undoBand()
         XCTAssertLessThan(band(0.62), inkPeak + 20, "undo restores the last erase")
         XCTAssertGreaterThan(band(0.50), inkPeak + 50, "the first erase stays")
-        app.buttons["Undo"].firstMatch.tap()
-        sleep(1)
+        undoBand()
         XCTAssertLessThan(band(0.50), inkPeak + 20, "undo restores the first erase")
         shot("3-undone")
     }

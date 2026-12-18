@@ -14,7 +14,7 @@ extension EditorViewModel {
     func eraseWithStrokes(_ strokes: [PKStroke]) {
         guard document.layers.indices.contains(activeIndex), !strokes.isEmpty else { return }
         let layer = document.layers[activeIndex]
-        guard !layer.isLocked, layer.isVisible, !layer.isReference else { return }
+        guard !layer.isLocked, document.resolvedLayers[activeIndex].isVisible, !layer.isReference else { return }
         // Nothing to erase on an empty layer: no bake, no undo step.
         guard layer.imageData != nil || !layer.drawing.strokes.isEmpty else { return }
         snapshot()
@@ -39,7 +39,7 @@ extension EditorViewModel {
     /// canvas size: the brush eraser's preview shows it through the stroke.
     /// Cached by content, so consecutive strokes on one layer are free.
     func eraseBackdrop() -> UIImage {
-        let below = Array(document.layers.prefix(max(activeIndex, 0)))
+        let below = Array(document.resolvedLayers.prefix(max(activeIndex, 0)))
         var h = Hasher()
         h.combine(document.backgroundHex)
         h.combine(String(describing: document.template))
@@ -60,6 +60,7 @@ extension EditorViewModel {
         if let cached = eraseBackdropCache, cached.key == key { return cached.image }
         var doc = document
         doc.layers = below
+        doc.layerGroups = []   // `below` already has the groups applied
         let image = LayerCompositor.composite(doc, includeReference: true, includeBackground: true, scale: 1)
         eraseBackdropCache = (key, image)
         return image

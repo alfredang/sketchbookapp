@@ -36,9 +36,17 @@ final class LiveStrokeUITests: XCTestCase {
             ("Soft Graphite", "Sketching"),  // .pencil
             ("Charcoal", "Charcoals"),       // .pencil
             ("Soft Pastel", "Artistic"),     // .crayon
-            ("Wet Blend", "Painting"),       // .watercolor
+            ("Wet Blend", "Painting"),       // .watercolor → pen (1.12)
+            // 1.12: marker ink paints as opaque pen (OpaqueInk); this one
+            // crosses the strokes above, where marker ink used to multiply
+            // with the paint beneath on lift.
+            ("Acrylic", "Painting"),         // .marker → pen tool
         ]
         for (i, (brush, category)) in brushes.enumerated() {
+            if brush == "Acrylic" {
+                draw(app, brush: brush, category: category, from: (0.12, 0.12), to: (0.20, 0.80))
+                continue
+            }
             let y = 0.14 + CGFloat(i) * 0.075
             draw(app, brush: brush, category: category, from: (0.05, y), to: (0.45, y + 0.04))
         }
@@ -70,7 +78,9 @@ final class LiveStrokeUITests: XCTestCase {
             // replaced; PencilKit's own live ink differs slightly from its
             // finished render (Fountain Pen edge, watercolor tip), which the
             // app cannot change.
-            let direct = !["Dry Ink", "Neon"].contains(brush)
+            // 1.12: marker / watercolor brushes (Felt Tip, Acrylic, Wet Blend) paint
+            // with PencilKit's opaque pen ink directly; held to the strict limit.
+            let direct = !["Dry Ink", "Neon", "Felt Tip", "Acrylic", "Wet Blend"].contains(brush)
             XCTAssertLessThan(ratio, direct ? 0.12 : 0.02, "\(brush) changed on lift: \(changed) of \(ink) px")
         }
     }

@@ -80,6 +80,11 @@ final class EditorViewModel: ObservableObject {
     @Published var shapeStrokeWidth: CGFloat = 6 { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillEnabled: Bool = false { didSet { syncPendingShapeStyle() } }
     @Published var shapeFillColor: Color = Color(hex: "#4C6EF5") { didSet { syncPendingShapeStyle() } }
+    /// Shape fill: solid colour, or a linear / radial gradient (1.12) from the
+    /// fill colour to the Fill tool's second colour or Gradient Library pick.
+    @Published var shapeFillStyle: FillStyle = .solid { didSet { syncPendingShapeStyle() } }
+    /// True when committed shapes take a gradient fill.
+    var shapeGradientFill: Bool { shapeFillEnabled && shapeKind.canFill && shapeFillStyle != .solid }
     // MARK: Fill tool
     /// Solid colour, or a linear / radial gradient (session only: a saved
     /// gradient style would surprise the next "tap to fill").
@@ -109,7 +114,7 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: 1.8 studio state
     /// Shape Snap on/off (hold at the end of a stroke to snap it).
-    @Published var shapeSnapEnabled: Bool = UserDefaults.standard.object(forKey: "shapeSnap") as? Bool ?? true {
+    @Published var shapeSnapEnabled: Bool = UserDefaults.standard.bool(forKey: "shapeSnap") {
         didSet { UserDefaults.standard.set(shapeSnapEnabled, forKey: "shapeSnap") }
     }
     /// Short confirmation banner over the canvas ("Shape Snap: Circle" …).
@@ -242,6 +247,9 @@ final class EditorViewModel: ObservableObject {
     }
 
     init(document: SketchDocument) {
+        var document = document
+        // Layer groups: migrate pre-1.12 group labels, keep groups together.
+        for i in document.pages.indices { document.pages[i].normalizeGroups() }
         self.document = document
         // Apply saved defaults (Settings).
         let defaults = UserDefaults.standard
@@ -539,7 +547,7 @@ final class EditorViewModel: ObservableObject {
     /// shape fill choice.
     var currentShapeStyle: ShapeStyle {
         ShapeStyle(strokeColor: color, strokeWidth: shapeStrokeWidth,
-                   fillColor: (shapeFillEnabled && shapeKind.canFill) ? shapeFillColor : nil)
+                   fillColor: (shapeFillEnabled && shapeKind.canFill && shapeFillStyle == .solid) ? shapeFillColor : nil)
     }
 
     func selectShape(_ kind: ShapeKind) {
@@ -567,6 +575,16 @@ final class EditorViewModel: ObservableObject {
         guard !activeLayerLocked else { return }
         let strokes = ShapeFactory.strokes(for: shape)
         guard !strokes.isEmpty else { return }
+        if shape.kind.canFill && shapeGradientFill {
+            // Gradient fill: pixels inside the shape, outline stays vector.
+            let placed = PlacedShape(kind: shape.kind, rect: shape.normalizedRect, rotation: shape.rotation,
+                                     flipH: shape.flipH, flipV: shape.flipV,
+                                     strokeColorHex: UIColor(shape.style.strokeColor).hexString,
+                                     strokeWidth: shape.style.strokeWidth)
+            fillShapeWithGradient(placed, stops: shapeGradientStops, radial: shapeFillStyle == .radial,
+                                  from: nil, to: nil, newShape: true)
+            return
+        }
         var drawing = activeDrawing
         drawing.strokes.append(contentsOf: strokes)
         activeDrawing = drawing   // snapshots + commits
@@ -878,7 +896,14 @@ final class EditorViewModel: ObservableObject {
     func addLayer() {
         guard ensureLayerRoom() else { return }
         snapshot()
-        let layer = Layer(name: "Layer \(document.layers.count + 1)")
+        var layer = Layer(name: "Layer \(document.layers.count + 1)")
+        // In a group, a new layer goes just above the active one, in its group.
+        if document.layers.indices.contains(activeIndex), let g = document.layers[activeIndex].groupID {
+            layer.groupID = g
+            document.layers.insert(layer, at: activeIndex + 1)
+            document.activeLayerIndex = activeIndex + 1
+            return
+        }
         document.layers.append(layer)
         document.activeLayerIndex = document.layers.count - 1
     }
@@ -920,6 +945,7 @@ final class EditorViewModel: ObservableObject {
         snapshot()
         document.layers.remove(at: index)
         document.activeLayerIndex = min(document.activeLayerIndex, document.layers.count - 1)
+        normalizeLayerGroups()
     }
 
     func moveLayer(from source: IndexSet, to destination: Int) {
@@ -927,8 +953,20 @@ final class EditorViewModel: ObservableObject {
         commitSelection()
         let id = document.layers[activeIndex].id
         snapshot()
+        let moved = Set(source.map { document.layers[$0].id })
         document.layers.move(fromOffsets: source, toOffset: destination)
+        // A moved layer joins the group of the layer it now sits on (or the
+        // one above it at the bottom), so groups stay together.
+        for (i, layer) in document.layers.enumerated() where moved.contains(layer.id) {
+            let neighbour = i > 0 ? i - 1 : i + 1
+            let keeps = [i - 1, i + 1].contains { document.layers.indices.contains($0)
+                && !moved.contains(document.layers[$0].id) && document.layers[$0].groupID == layer.groupID }
+            if !keeps, document.layers.indices.contains(neighbour) {
+                document.layers[i].groupID = document.layers[neighbour].groupID
+            }
+        }
         if let i = document.layers.firstIndex(where: { $0.id == id }) { document.activeLayerIndex = i }
+        normalizeLayerGroups()
         invalidateLayerImage(nil)
     }
 
@@ -1016,27 +1054,6 @@ final class EditorViewModel: ObservableObject {
         Haptics.select()
     }
 
-    /// Distinct group names currently in use.
-    var groupNames: [String] {
-        var seen = [String]()
-        for l in document.layers { if let g = l.groupName, !seen.contains(g) { seen.append(g) } }
-        return seen
-    }
-
-    func setGroup(at index: Int, to name: String?) {
-        guard document.layers.indices.contains(index) else { return }
-        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        document.layers[index].groupName = (trimmed?.isEmpty ?? true) ? nil : trimmed
-    }
-
-    /// Toggle visibility for every layer in a group at once.
-    func toggleGroupVisibility(_ group: String) {
-        let anyVisible = document.layers.contains { $0.groupName == group && $0.isVisible }
-        for i in document.layers.indices where document.layers[i].groupName == group {
-            document.layers[i].isVisible = !anyVisible
-        }
-    }
-
     // MARK: - Color fill
 
     /// Fill from a tap, in canvas pixel coordinates. If the tap lands inside a
@@ -1065,7 +1082,7 @@ final class EditorViewModel: ObservableObject {
         // bands and fills look broken on any non-blank paper.
         // A Fill Reference layer supplies the boundaries on its own (lines on
         // one layer, colour on another).
-        let refs = document.layers.filter { $0.isFillReference == true && $0.isVisible }
+        let refs = document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
                                         includeBackground: false, scale: 1)

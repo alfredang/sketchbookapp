@@ -109,10 +109,24 @@ struct BrushType: Identifiable, Hashable {
     }
 
     func tool(color: UIColor, width uiWidth: CGFloat, settings: BrushSettings? = nil) -> PKInkingTool {
+        let mapped = nativeWidth(uiWidth, settings)
+        let ink = color.multiplyingAlpha(inkOpacity(settings))
+        if OpaqueInk.replaces(inkType) {
+            // Marker / watercolor ink blends with the paint beneath when the
+            // stroke finishes: paint with opaque pen ink of the same width,
+            // capped at the pen's widest. Going past the cap would route the
+            // stroke through the live pipeline, which replaces it on lift.
+            let width = min(OpaqueInk.penWidth(for: inkType, toolWidth: mapped), OpaqueInk.penCap)
+            return PKInkingTool(.pen, color: ink, width: width)
+        }
+        return PKInkingTool(inkType, color: ink, width: mapped)
+    }
+
+    /// The brush's own ink width (points) for a slider value.
+    private func nativeWidth(_ uiWidth: CGFloat, _ settings: BrushSettings?) -> CGFloat {
         let valid = nativeSizeRange
         let t = sizeFraction(uiWidth, settings)
-        let mapped = valid.lowerBound + t * (valid.upperBound - valid.lowerBound)
-        return PKInkingTool(inkType, color: color.multiplyingAlpha(inkOpacity(settings)), width: mapped)
+        return valid.lowerBound + t * (valid.upperBound - valid.lowerBound)
     }
 
     /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
@@ -127,7 +141,9 @@ struct BrushType: Identifiable, Hashable {
         case .sketching, .charcoals, .painting: extra = 3
         default: extra = 1
         }
-        return (1 + extra * ramp * ramp) * upperSizeBoost(t)
+        let scale = (1 + extra * ramp * ramp) * upperSizeBoost(t)
+        // No sub-percent scaling: factor 1 lets PencilKit draw the stroke itself.
+        return scale < 1.01 ? 1 : scale
     }
 
     /// The brush's size limits in points, kept inside the ink's valid range

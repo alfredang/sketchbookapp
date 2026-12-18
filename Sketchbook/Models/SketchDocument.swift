@@ -7,6 +7,8 @@ struct Page: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var layers: [Layer] = [Layer(name: "Layer 1")]
     var activeLayerIndex: Int = 0
+    /// Layer groups (1.12, see `LayerGroup`); nil in older documents.
+    var groups: [LayerGroup]?
 }
 
 /// The persisted sketch document — a sketchbook of one or more pages. Stored as

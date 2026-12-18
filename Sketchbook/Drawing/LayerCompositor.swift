@@ -41,7 +41,7 @@ enum LayerCompositor {
                     TemplateRenderer.render(document.template, size: size,
                                             backgroundColor: .clear).draw(in: rect)
                 }
-                let layers = document.layers
+                let layers = document.resolvedLayers
                 for (i, layer) in layers.enumerated() where layer.isVisible {
                     if layer.isReference && !includeReference { continue }
                     var img = renderLayerRaw(layer, size: size, scale: scale)
@@ -175,7 +175,7 @@ enum LayerCompositor {
                 let rect = CGRect(origin: .zero, size: target)
                 UIColor(hex: backgroundHex).setFill()
                 ctx.cgContext.fill(rect)
-                for layer in page.layers where layer.isVisible && !layer.isReference {
+                for layer in page.resolvedLayers where layer.isVisible && !layer.isReference {
                     let mode = layer.blend.cgBlendMode
                     renderLayerRaw(layer, size: canvasSize, scale: ratio)
                         .draw(in: rect, blendMode: mode, alpha: layer.opacity)

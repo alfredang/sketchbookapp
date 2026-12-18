@@ -104,7 +104,25 @@ Follow-ups:
   near-invisible. Keep that when adding shapes.
 - Debug-only brush contact sheet: launch with `SIMCTL_CHILD_BRUSH_SHEET_PATH=<png>`.
 
-## 1.11 — Gradient fill, tutorials, undo fix (not yet released)
+## 1.11 build 27 — What you draw is what you get, layer groups (submitted 18 Dec 2026)
+
+- [x] Strokes no longer change on lift: marker and watercolor brushes paint with
+  PencilKit's opaque pen ink (Pencil pressure, nothing replaced on lift). Shape Snap now
+  defaults off.
+- [x] Hierarchical layer groups: nested groups, collapse, group visibility / opacity,
+  grouping and reordering by drag and drop.
+- [x] Gradient fill for shapes (shape tool Fill style; Fill tool gradient tap on a shape).
+- [ ] Black fringe seen after erasing with the Acrylic eraser brush (18 Dec, Layer 2 of
+  the sunset sketch): find how black paint got into the layer.
+- [ ] Verify on iPad with Apple Pencil (pressure, lift) and the layer drag and drop.
+- [ ] Marker / watercolor brushes are capped at the pen ink's widest (25.7): Wet Blend's
+  default 30 draws ~15% narrower than before. A wider opaque ink without a lift-time
+  replacement would need a different approach.
+- [ ] iPhone simulator UI tests (BrushLibrary Magic Wand, Smudge, UndoRedraw, V14 five
+  pages) fail on brightness thresholds: at iPhone fit zoom the strokes are thin. Same on
+  f2e973a; they pass on iPad. Recalibrate for iPhone.
+
+## 1.11 — Gradient fill, tutorials, undo fix (submitted with build 27, 18 Dec 2026)
 
 - **Gradient fill** — Fill tool → tap again → Solid / Linear / Radial. Two colours (From /
   To, swap) or a Gradient Library gradient. Tap an area or shape to fill it (top → bottom,
