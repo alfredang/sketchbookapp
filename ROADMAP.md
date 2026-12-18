@@ -130,7 +130,7 @@ Follow-ups:
   pages) fail on brightness thresholds: at iPhone fit zoom the strokes are thin. Same on
   f2e973a; they pass on iPad. Recalibrate for iPhone.
 
-## 1.11 — Gradient fill, tutorials, undo fix (submitted with build 27, 18 Dec 2026)
+## 1.11 — Gradient fill, tutorials, undo fix (build 27 submitted 18 Dec 2026, replaced in review by build 28 with the main merge: Solid Colour, colour Disc)
 
 - **Gradient fill** — Fill tool → tap again → Solid / Linear / Radial. Two colours (From /
   To, swap) or a Gradient Library gradient. Tap an area or shape to fill it (top → bottom,
