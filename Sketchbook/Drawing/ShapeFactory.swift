@@ -376,6 +376,50 @@ enum ShapeFactory {
         return copy
     }
 
+    /// The shape's filled area as a path in canvas coordinates (rotation and
+    /// flip applied), for gradient fills (1.12).
+    static func path(for placed: PlacedShape) -> UIBezierPath {
+        let rect = placed.rect.standardized
+        let path: UIBezierPath
+        switch placed.kind {
+        case .ellipse: path = UIBezierPath(ovalIn: rect)
+        case .rectangle: path = UIBezierPath(rect: rect)
+        default:
+            path = UIBezierPath()
+            let verts = polygonVertices(kind: placed.kind, rect: rect)
+            if let first = verts.first {
+                path.move(to: first)
+                verts.dropFirst().forEach { path.addLine(to: $0) }
+                path.close()
+            }
+        }
+        path.apply(transform(around: placed.center, angle: placed.rotation,
+                             flipH: placed.flipH, flipV: placed.flipV))
+        return path
+    }
+
+    /// Default gradient axis for a shape, matching the shape preview: linear
+    /// runs top → bottom of the shape in its own (rotated, flipped) frame;
+    /// radial runs from the centre to the corner.
+    static func gradientAxis(for placed: PlacedShape, radial: Bool) -> (CGPoint, CGPoint) {
+        let rect = placed.rect.standardized
+        let t = transform(around: placed.center, angle: placed.rotation, flipH: placed.flipH, flipV: placed.flipV)
+        if radial {
+            return (placed.center, CGPoint(x: rect.maxX, y: rect.maxY).applying(t))
+        }
+        return (CGPoint(x: rect.midX, y: rect.minY).applying(t), CGPoint(x: rect.midX, y: rect.maxY).applying(t))
+    }
+
+    /// Just the outline of a placed shape, as committed strokes.
+    static func outlineStrokes(for placed: PlacedShape) -> [PKStroke] {
+        let rect = placed.rect.standardized
+        guard let outline = outlineStroke(kind: placed.kind, rect: rect,
+                                          color: UIColor(hex: placed.strokeColorHex),
+                                          width: placed.strokeWidth) else { return [] }
+        let t = transform(around: placed.center, angle: placed.rotation, flipH: placed.flipH, flipV: placed.flipV)
+        return [applying(t, to: outline)]
+    }
+
     /// Rotate by `angle` (radians) and optionally flip about `center`.
     static func transform(around center: CGPoint, angle: CGFloat,
                           flipH: Bool, flipV: Bool) -> CGAffineTransform {

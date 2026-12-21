@@ -233,6 +233,42 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
   the layer is baked first (image + strokes → one image, `placedShapes` cleared), or the
   strokes would hide it. Colours: current colour → `fillEndColor`, or a Gradient Library
   gradient (`fillGradientID`). Check with `GradientFillUITests`.
+- **What you draw is what you get** (1.11 build 27): nothing about a stroke may change when the
+  Pencil lifts. PencilKit's `.marker` and `.watercolor` inks MULTIPLY with the paint
+  beneath once a stroke finishes (marker also drops to ~62% alpha): lavender over cream
+  turned mauve on lift. `BrushType.tool` therefore gives every marker / watercolor brush
+  PencilKit's opaque `.pen` ink at the width the old ink drew (`OpaqueInk`), so PencilKit
+  draws it live with Pencil pressure and never replaces it on lift. The width is capped at
+  the pen's 25.7 (Wet Blend's default 30 once went past it into the live pipeline and
+  changed 3.8% on lift). Do NOT
+  route plain brushes through the pipeline to fix looks: reassigning `canvas.drawing` on
+  lift re-renders the canvas (the "jump"). For the same reason `broadScale` is 1 for every
+  plain (`drawsDirect`) brush: they never grow past PencilKit's own width. Only effect
+  brushes, Shape Snap and the brush eraser still go through the pipeline. Glow halos use
+  pen ink too. Shape Snap defaults OFF (a pause at the end of a stroke turned it into a
+  line); read it with `bool(forKey:)`, since a `-shapeSnap YES` launch argument is a
+  string. `LiveStrokeUITests` holds Felt Tip, Acrylic (crossing earlier paint) and Wet
+  Blend to 2%.
+  Procreate avoids the problem by design: its Metal engine stamps dabs straight into the
+  layer texture, so the live pixels are the final pixels. PencilKit renders a live preview
+  and then a finished vector stroke, so with PencilKit the rule is: never replace a stroke.
+- **Solid Colour** (Brush Settings, opt-in, default OFF): opaque `.pen` ink at full alpha
+  (`vm.drawsSolidColour`, `solidPenWidth`), drawn directly by PencilKit with Pencil
+  pressure, never replaced on lift. Codex's first version (main ee0aaa5) redrew a monoline
+  through the live pipeline and replaced it on lift, which jumped and lost pressure.
+- **Layer groups** (1.11 build 27): `LayerGroup` (nested via `parentID`) on `Page.groups`;
+  `Layer.groupID` is the innermost group; the layer array stays flat and
+  `Page.normalizeGroups()` keeps each group contiguous, prunes empty groups and migrates the
+  old `groupName` labels. Rendering reads `document.resolvedLayers` (group visibility and
+  opacity folded in, same indices); never render `document.layers` directly. The panel is
+  `vm.layerTreeRows` with drag and drop (`LayerRowDropDelegate`: top/bottom 30% of a row
+  reorders, the middle groups with a layer or drops into a group; `vm.dropLayerRow`).
+  Codex's parent/child sublayers (main ee0aaa5, `Layer.parentID`) were replaced by groups
+  in the merge; `normalizeGroups()` turns any saved parent + sublayers into a group.
+- **Shape gradients** (1.11 build 27): the shape tool's Fill has Solid / Linear / Radial; a gradient
+  is pixels inside `ShapeFactory.path(for:)` with the outline kept as a vector stroke
+  (`fillShapeWithGradient`), and the Fill tool's gradient tap inside a placed shape fills
+  the shape's exact outline. The preview uses the same axis (`gradientAxis`).
 - After adding new Swift files, re-run `xcodegen generate` (sources are globbed at
   generation time).
 

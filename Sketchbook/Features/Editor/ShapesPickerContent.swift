@@ -20,11 +20,10 @@ struct ShapesPanel: View {
 }
 
 /// Vector-shape picker: choose a shape, set the outline width + colour, and an
-/// optional solid or gradient fill. Selecting a shape switches the editor into shape
+/// optional solid fill colour. Selecting a shape switches the editor into shape
 /// mode; the user then drags it out on the canvas and adjusts the handles.
 struct ShapesPickerContent: View {
     @ObservedObject var vm: EditorViewModel
-    @ObservedObject private var gradients = GradientLibrary.shared
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
@@ -60,14 +59,38 @@ struct ShapesPickerContent: View {
                     }
                     .tint(Theme.primary)
                     if vm.shapeFillEnabled {
-                        Picker("Shape fill style", selection: $vm.shapeFillStyle) {
+                        Picker("Fill style", selection: $vm.shapeFillStyle) {
                             ForEach(FillStyle.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
+                        .accessibilityIdentifier("shapeFillStyle")
                         if vm.shapeFillStyle == .solid {
                             ColorPicker("Fill color", selection: $vm.shapeFillColor, supportsOpacity: true)
                         } else {
-                            gradientControls
+                            if vm.fillGradientID == nil {
+                                ColorPicker("From", selection: $vm.shapeFillColor, supportsOpacity: true)
+                                ColorPicker("To", selection: $vm.fillEndColor, supportsOpacity: true)
+                            }
+                            Menu {
+                                Button("My colours") { vm.fillGradientID = nil }
+                                ForEach(GradientLibrary.shared.all) { g in
+                                    Button(g.name) { vm.fillGradientID = g.id }
+                                }
+                            } label: {
+                                HStack {
+                                    Text("Gradient").font(.subheadline).foregroundStyle(Theme.ink)
+                                    Spacer()
+                                    Text(GradientLibrary.shared.all.first { $0.id == vm.fillGradientID }?.name ?? "My colours")
+                                        .font(.subheadline).foregroundStyle(Theme.primary)
+                                }
+                            }
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(LinearGradient(gradient: vm.shapeGradientPreview,
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(height: 22)
+                                .accessibilityHidden(true)
+                            Text("Taps inside a shape with the Fill tool's Linear or Radial style also fill it with a gradient.")
+                                .font(.caption).foregroundStyle(Theme.mutedInk)
                         }
                     }
                 }
@@ -82,38 +105,6 @@ struct ShapesPickerContent: View {
             .padding(16)
         }
         .background(Theme.background)
-    }
-
-    @ViewBuilder
-    private var gradientControls: some View {
-        Picker("Gradient", selection: $vm.shapeGradientID) {
-            Text("My colours").tag(nil as UUID?)
-            ForEach(gradients.all) { gradient in
-                Text(gradient.name).tag(Optional(gradient.id))
-            }
-        }
-        .pickerStyle(.menu)
-        if vm.shapeGradientID == nil {
-            HStack {
-                ColorPicker("From", selection: $vm.shapeFillColor, supportsOpacity: true)
-                ColorPicker("To", selection: $vm.shapeEndColor, supportsOpacity: true)
-            }
-        }
-        if vm.shapeFillStyle == .linear {
-            Picker("Direction", selection: $vm.shapeGradientHorizontal) {
-                Text("Vertical").tag(false)
-                Text("Horizontal").tag(true)
-            }
-            .pickerStyle(.segmented)
-        }
-        Toggle("Reverse gradient", isOn: $vm.shapeGradientReversed)
-        GeometryReader { geo in
-            RoundedRectangle(cornerRadius: 8)
-                .fill(vm.currentShapeStyle.previewFill(size: geo.size))
-        }
-        .frame(height: 48)
-        Text("The gradient becomes part of the layer image. Use a new layer to keep overlapping strokes editable.")
-            .font(.caption).foregroundStyle(Theme.mutedInk)
     }
 
     private func shapeCell(_ kind: ShapeKind) -> some View {

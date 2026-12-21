@@ -36,9 +36,17 @@ final class LiveStrokeUITests: XCTestCase {
             ("Soft Graphite", "Sketching"),  // .pencil
             ("Charcoal", "Charcoals"),       // .pencil
             ("Soft Pastel", "Artistic"),     // .crayon
-            ("Wet Blend", "Painting"),       // .watercolor
+            ("Wet Blend", "Painting"),       // .watercolor → pen (1.12)
+            // 1.12: marker ink paints as opaque pen (OpaqueInk); this one
+            // crosses the strokes above, where marker ink used to multiply
+            // with the paint beneath on lift.
+            ("Acrylic", "Painting"),         // .marker → pen tool
         ]
         for (i, (brush, category)) in brushes.enumerated() {
+            if brush == "Acrylic" {
+                draw(app, brush: brush, category: category, from: (0.12, 0.12), to: (0.20, 0.80))
+                continue
+            }
             let y = 0.14 + CGFloat(i) * 0.075
             draw(app, brush: brush, category: category, from: (0.05, y), to: (0.45, y + 0.04))
         }
@@ -70,7 +78,9 @@ final class LiveStrokeUITests: XCTestCase {
             // replaced; PencilKit's own live ink differs slightly from its
             // finished render (Fountain Pen edge, watercolor tip), which the
             // app cannot change.
-            let direct = !["Dry Ink", "Neon"].contains(brush)
+            // 1.12: marker / watercolor brushes (Felt Tip, Acrylic, Wet Blend) paint
+            // with PencilKit's opaque pen ink directly; held to the strict limit.
+            let direct = !["Dry Ink", "Neon", "Felt Tip", "Acrylic", "Wet Blend"].contains(brush)
             XCTAssertLessThan(ratio, direct ? 0.12 : 0.02, "\(brush) changed on lift: \(changed) of \(ink) px")
         }
     }
@@ -259,6 +269,76 @@ final class LiveStrokeUITests: XCTestCase {
         sleep(1)
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 1) { done.tap(); sleep(1) }
+    }
+
+    /// Solid Colour (Brush Settings): opaque pen ink drawn directly by
+    /// PencilKit, so a solid stroke must not change at all when the tool lifts
+    /// (Codex's first version redrew it on lift: the "jump"). Includes an
+    /// effect brush (Dry Ink), whose effects Solid Colour turns off.
+    func testSolidColourDoesNotChangeOnLift() throws {
+        let diag = try XCTUnwrap(ProcessInfo.processInfo.environment["STROKE_DIAG_DIR"],
+                                 "set TEST_RUNNER_STROKE_DIAG_DIR")
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
+        try? FileManager.default.removeItem(atPath: diag + "/canvas.txt")
+        app.launchEnvironment["STROKE_DIAG_DIR"] = diag
+        app.launchArguments += ["-fingerDrawing", "YES"]
+        app.launch()
+        let newButton = app.buttons["New Sketch"].firstMatch
+        if newButton.waitForExistence(timeout: 8) { newButton.tap() } else { app.buttons["New"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["Create"].waitForExistence(timeout: 5))
+        app.buttons["Create"].firstMatch.tap()
+        sleep(2)
+
+        let brushes = [("Felt Tip", "Drawing"), ("Studio Pen", "Inking"), ("Dry Ink", "Inking")]
+        for (i, (brush, category)) in brushes.enumerated() {
+            if !app.buttons["\(category) brushes"].firstMatch.exists {
+                app.buttons["Brushes"].firstMatch.tap(); sleep(1)
+            }
+            app.buttons["\(category) brushes"].firstMatch.tap(); sleep(1)
+            let b = app.buttons[brush].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "missing brush \(brush)")
+            b.tap(); sleep(1)
+            app.buttons["Brush Settings"].firstMatch.tap(); sleep(1)
+            let solid = app.switches["Solid Colour"].firstMatch
+            XCTAssertTrue(solid.waitForExistence(timeout: 5), "no Solid Colour switch")
+            if (solid.value as? String) != "1" { solid.tap(); sleep(1) }
+            if (solid.value as? String) != "1" {
+                // The switch itself sits at the trailing edge of the row.
+                solid.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); sleep(1)
+            }
+            XCTAssertEqual(solid.value as? String, "1", "Solid Colour should be on for \(brush)")
+            app.navigationBars.buttons["Done"].firstMatch.tap(); sleep(1)
+            let done = app.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 1) { done.tap(); sleep(1) }
+            let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+            let target: XCUIElement = canvas.exists ? canvas : app
+            let y = 0.25 + CGFloat(i) * 0.15
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: y))
+                .press(forDuration: 0.1, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: y + 0.04)),
+                       withVelocity: 300, thenHoldForDuration: 0.05)
+            sleep(2)
+        }
+        sleep(2)
+        let log = try String(contentsOfFile: diag + "/canvas.txt", encoding: .utf8)
+        var seen = Set<String>()
+        var results: [(Int, Int)] = []
+        for line in log.split(separator: "\n") where line.contains("changed=") {
+            let fields = Dictionary(uniqueKeysWithValues: line.split(separator: " ").compactMap { f -> (String, Int)? in
+                let kv = f.split(separator: "=")
+                guard kv.count == 2, let v = Int(kv[1]) else { return nil }
+                return (String(kv[0]), v)
+            })
+            let id = String(line.split(separator: ":")[0])
+            guard (fields["darkPixels"] ?? 0) > 0, seen.insert(id).inserted else { continue }
+            results.append((fields["darkPixels"] ?? 1, fields["changed"] ?? 0))
+        }
+        XCTAssertEqual(results.count, brushes.count, "one measurement per stroke")
+        for ((brush, _), (ink, changed)) in zip(brushes, results) {
+            let ratio = Double(changed) / Double(max(ink, 1))
+            print("solid \(brush): changed \(changed) of \(ink) px")
+            XCTAssertLessThan(ratio, 0.02, "solid \(brush) changed on lift: \(changed) of \(ink) px")
+        }
     }
 
     private func draw(_ app: XCUIApplication, brush: String, category: String,

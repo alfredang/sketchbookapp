@@ -70,10 +70,13 @@ enum StrokeEffects {
 
         switch effect {
         case let .glow(spread, core):
-            let wide = rebuild(stroke, pts, color: color.withAlphaComponent(alpha(color) * 0.16),
-                               ink: .marker, widthScale: 1 + spread * 2.2)
-            let mid = rebuild(stroke, pts, color: color.withAlphaComponent(alpha(color) * 0.3),
-                              ink: .marker, widthScale: 1 + spread)
+            // Pen ink, not marker (1.12): marker halos multiplied with the
+            // paint beneath once committed. Matched to the old marker look:
+            // ~0.7× the width, ~0.62× the alpha.
+            let wide = rebuild(stroke, pts, color: color.withAlphaComponent(alpha(color) * 0.1),
+                               ink: .pen, widthScale: (1 + spread * 2.2) * 0.7)
+            let mid = rebuild(stroke, pts, color: color.withAlphaComponent(alpha(color) * 0.19),
+                              ink: .pen, widthScale: (1 + spread) * 0.7)
             var out = [wide, mid, stroke]
             if core {
                 out.append(rebuild(stroke, pts, color: color.mixed(with: .white, amount: 0.85),

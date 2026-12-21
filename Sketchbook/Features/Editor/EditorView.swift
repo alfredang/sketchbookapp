@@ -1293,7 +1293,8 @@ struct EditorView: View {
     /// coordinator so delayed PencilKit callbacks cannot overwrite another page.
     @ViewBuilder
     private func layerStack(cs: CGSize, disp: CGSize, zf: CGFloat, off: CGPoint) -> some View {
-        let layers = vm.document.layers.renderedLayers
+        // Group visibility / opacity folded in (same indices as layers).
+        let layers = vm.document.resolvedLayers
         let active = vm.activeIndex
         let activeLayer = layers.indices.contains(active) ? layers[active] : nil
 
@@ -1505,10 +1506,8 @@ struct EditorView: View {
                     })
             if let dr = draftRect {
                 ShapeOutline(kind: vm.shapeKind)
-                    .fill(vm.currentShapeStyle.previewFill(size: CGSize(width: dr.width * eff, height: dr.height * eff)))
-                    .overlay(ShapeOutline(kind: vm.shapeKind)
-                        .stroke(vm.color, style: StrokeStyle(lineWidth: max(1, vm.shapeStrokeWidth * eff),
-                                                            lineCap: .round, lineJoin: .round)))
+                    .stroke(vm.color, style: StrokeStyle(lineWidth: max(1, vm.shapeStrokeWidth * eff),
+                                                         lineCap: .round, lineJoin: .round))
                     .frame(width: dr.width * eff, height: dr.height * eff)
                     .position(x: dr.midX * eff - off.x, y: dr.midY * eff - off.y)
                     .allowsHitTesting(false)

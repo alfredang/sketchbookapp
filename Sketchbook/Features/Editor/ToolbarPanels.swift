@@ -370,13 +370,39 @@ private extension DeletionPrompt {
         }
     }
 
-    static func deleteLayers(_ layers: [Layer], in vm: EditorViewModel) -> DeletionPrompt {
-        let ids = Set(layers.map(\.id))
-        let title = layers.count == 1 ? "Delete layer “\(layers[0].name)”?" : "Delete \(layers.count) layers?"
-        return DeletionPrompt(title, message: "Artwork on the selected layers will be removed. Other layers will be kept.") {
-            let indices = vm.document.layers.indices.filter { ids.contains(vm.document.layers[$0].id) }
-            guard indices.count < vm.document.layers.count else { return }
-            for index in indices.reversed() { vm.deleteLayer(at: index) }
+    static func deleteRows(_ rows: [LayerTreeRow], in vm: EditorViewModel) -> DeletionPrompt? {
+        guard let first = rows.first else { return nil }
+        let page = vm.document.pages[vm.currentPage]
+        var ids = Set<UUID>()
+        for row in rows {
+            switch row {
+            case .layer(_, let id, _): ids.insert(id)
+            case .group(let group, _, _):
+                for index in page.layerIndices(inGroup: group.id) { ids.insert(page.layers[index].id) }
+            }
+        }
+        guard !ids.isEmpty, ids.count < page.layers.count else { return nil }
+        let title: String
+        switch first {
+        case .group(let group, _, _) where rows.count == 1:
+            title = "Delete group “\(group.name)” and all its contents?"
+        case .layer(_, let id, _) where rows.count == 1:
+            guard let layer = page.layers.first(where: { $0.id == id }) else { return nil }
+            title = "Delete layer “\(layer.name)”?"
+        default:
+            title = "Delete \(ids.count) layers?"
+        }
+        let message = ids.count == 1 ? "This will remove the artwork on this layer."
+                                     : "This will remove the artwork on \(ids.count) layers."
+        return DeletionPrompt(title, message: message) {
+            guard vm.document.pages[vm.currentPage].id == page.id else { return }
+            for row in rows {
+                switch row {
+                case .layer(_, let id, _):
+                    if let i = vm.document.layers.firstIndex(where: { $0.id == id }) { vm.deleteLayer(at: i) }
+                case .group(let group, _, _): vm.deleteGroup(group.id)
+                }
+            }
         }
     }
 }
@@ -388,8 +414,12 @@ struct LayersPanel: View {
     var embedded = false
     @Environment(\.dismiss) private var dismiss
     @State private var batchTransform = false
-    @State private var groupingIndex: Int?
+    @State private var renamingGroup: UUID?
     @State private var newGroupName = ""
+    /// Drag and drop (1.12): the row being dragged and where it would land.
+    @State private var draggingRow: String?
+    @State private var dropTarget: LayerDropTarget?
+    @State private var rowHeights: [String: CGFloat] = [:]
     @State private var renamingIndex: Int?
     @State private var newLayerName = ""
     @State private var optionsFor: LayerOptionsTarget?
@@ -409,52 +439,34 @@ struct LayersPanel: View {
                     }
                 }
 
-                if !vm.groupNames.isEmpty {
-                    Section("Groups") {
-                        ForEach(vm.groupNames, id: \.self) { group in
-                            HStack {
-                                Image(systemName: "folder").foregroundStyle(Theme.primary)
-                                Text(group).foregroundStyle(Theme.ink)
-                                Spacer()
-                                Button { vm.toggleGroupVisibility(group) } label: {
-                                    Image(systemName: "eye").foregroundStyle(Theme.mutedInk)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
                 if vm.document.layers.count > 1 {
                     Button("Transform Multiple Layers…") { vm.commitPendingShape(); vm.commitSelection(); batchTransform = true }
                 }
                 Section("Layers") {
-                    ForEach(Array(vm.document.layers.enumerated()), id: \.element.id) { idx, layer in
-                        LayerRow(vm: vm, index: idx, layer: layer, deletion: $deletion,
-                                 onGroup: {
-                                     groupingIndex = idx
-                                     newGroupName = layer.groupName ?? ""
-                                 },
-                                 onRename: {
-                                     renamingIndex = idx
-                                     newLayerName = layer.name
-                                 },
-                                 onOptions: { optionsFor = LayerOptionsTarget(index: idx) },
-                                 onEditText: { editTextFor = LayerOptionsTarget(index: idx) },
-                                 onMoveText: {
-                                     vm.setActiveLayer(idx)
-                                     vm.movingTextLayerID = layer.id
-                                     if !embedded { dismiss() }
-                                 })
-                            .deleteDisabled(vm.document.layers.count <= 1)
+                    let rows = vm.layerTreeRows
+                    ForEach(rows) { row in
+                        treeRow(row)
+                            .background(GeometryReader { geo in
+                                Color.clear
+                                    .onAppear { rowHeights[row.id] = geo.size.height }
+                                    .onChange(of: geo.size.height) { _, h in rowHeights[row.id] = h }
+                            })
+                            .overlay { dropIndicator(row.id) }
+                            .onDrag {
+                                draggingRow = row.id
+                                return NSItemProvider(object: row.id as NSString)
+                            }
+                            .onDrop(of: [.text], delegate: LayerRowDropDelegate(
+                                rowID: row.id, height: rowHeights[row.id] ?? 44, vm: vm,
+                                dragging: $draggingRow, target: $dropTarget))
                     }
                     .onDelete { offsets in
-                        guard !offsets.isEmpty, offsets.count < vm.document.layers.count else { return }
-                        deletion = .deleteLayers(offsets.map { vm.document.layers[$0] }, in: vm)
+                        let doomed = offsets.compactMap { rows.indices.contains($0) ? rows[$0] : nil }
+                        deletion = .deleteRows(doomed, in: vm)
                     }
-                    .onMove { source, dest in vm.moveLayer(from: source, to: dest) }
                 }
                 Text("\(vm.document.layers.count) of \(vm.document.layerLimit) layers. "
-                     + (vm.canAddLayer ? "Tap a layer to select it. Hold and drag to reorder; swipe left to delete."
+                     + (vm.canAddLayer ? "Tap a layer to select it. Hold and drag a layer onto another to group them, onto a group to put it inside, or between rows to reorder; swipe left to delete."
                                        : "Layer limit reached: merge or delete a layer to add another."))
                     .accessibilityIdentifier("layerCount")
                     .font(.caption).foregroundStyle(Theme.mutedInk)
@@ -485,14 +497,14 @@ struct LayersPanel: View {
             .sheet(item: $editTextFor) { target in
                 TextLayerSheet(vm: vm, editingIndex: target.index)
             }
-            .alert("Group Name", isPresented: Binding(get: { groupingIndex != nil },
-                                                      set: { if !$0 { groupingIndex = nil } })) {
-                TextField("Group name (empty to ungroup)", text: $newGroupName)
+            .alert("Rename Group", isPresented: Binding(get: { renamingGroup != nil },
+                                                        set: { if !$0 { renamingGroup = nil } })) {
+                TextField("Group name", text: $newGroupName)
                 Button("Save") {
-                    if let i = groupingIndex { vm.setGroup(at: i, to: newGroupName) }
-                    groupingIndex = nil
+                    if let id = renamingGroup { vm.renameGroup(id, to: newGroupName) }
+                    renamingGroup = nil
                 }
-                Button("Cancel", role: .cancel) { groupingIndex = nil }
+                Button("Cancel", role: .cancel) { renamingGroup = nil }
             }
             .alert("Rename Layer", isPresented: Binding(get: { renamingIndex != nil },
                                                         set: { if !$0 { renamingIndex = nil } })) {
@@ -509,22 +521,186 @@ struct LayersPanel: View {
     }
 }
 
+extension LayersPanel {
+    @ViewBuilder
+    func treeRow(_ row: LayerTreeRow) -> some View {
+        switch row {
+        case .group(let group, let depth, let count):
+            LayerGroupRow(vm: vm, group: group, depth: depth, count: count, deletion: $deletion, onRename: {
+                renamingGroup = group.id
+                newGroupName = group.name
+            })
+        case .layer(let idx, _, let depth):
+            if vm.document.layers.indices.contains(idx) {
+                let layer = vm.document.layers[idx]
+                LayerRow(vm: vm, index: idx, layer: layer, depth: depth, deletion: $deletion,
+                         onRename: {
+                             renamingIndex = idx
+                             newLayerName = layer.name
+                         },
+                         onOptions: { optionsFor = LayerOptionsTarget(index: idx) },
+                         onEditText: { editTextFor = LayerOptionsTarget(index: idx) },
+                         onMoveText: {
+                             vm.setActiveLayer(idx)
+                             vm.movingTextLayerID = layer.id
+                             if !embedded { dismiss() }
+                         })
+            }
+        }
+    }
+
+    /// Where the dragged row would land: a line above / below, or a frame
+    /// round the row it would be grouped with (or put inside).
+    @ViewBuilder
+    func dropIndicator(_ rowID: String) -> some View {
+        if let t = dropTarget, t.row == rowID {
+            switch t.zone {
+            case .above:
+                VStack { Rectangle().fill(Theme.primary).frame(height: 3); Spacer() }
+                    .padding(.top, -6).allowsHitTesting(false)
+            case .below:
+                VStack { Spacer(); Rectangle().fill(Theme.primary).frame(height: 3) }
+                    .padding(.bottom, -6).allowsHitTesting(false)
+            case .onto:
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Theme.primary, lineWidth: 2)
+                    .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(-4).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+struct LayerDropTarget: Equatable {
+    var row: String
+    var zone: LayerDropZone
+}
+
+/// Drop handling for one Layers panel row: the top 30% drops above it, the
+/// bottom 30% below it, the middle onto it (group with a layer, or into a
+/// group).
+struct LayerRowDropDelegate: DropDelegate {
+    let rowID: String
+    let height: CGFloat
+    let vm: EditorViewModel
+    @Binding var dragging: String?
+    @Binding var target: LayerDropTarget?
+
+    private func zone(_ info: DropInfo) -> LayerDropZone {
+        let y = info.location.y
+        if y < height * 0.3 { return .above }
+        if y > height * 0.7 { return .below }
+        return .onto
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { dragging != nil && dragging != rowID }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard dragging != nil, dragging != rowID else { return DropProposal(operation: .forbidden) }
+        let t = LayerDropTarget(row: rowID, zone: zone(info))
+        if target != t { target = t }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if target?.row == rowID { target = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { dragging = nil; target = nil }
+        guard let dragged = dragging else { return false }
+        return vm.dropLayerRow(dragged, on: rowID, zone: zone(info))
+    }
+}
+
+/// A group (folder) row: tap to fold or unfold; the eye hides everything in it.
+struct LayerGroupRow: View {
+    @ObservedObject var vm: EditorViewModel
+    let group: LayerGroup
+    let depth: Int
+    let count: Int
+    @Binding var deletion: DeletionPrompt?
+    var onRename: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { vm.toggleGroupVisibility(group.id) } label: {
+                Image(systemName: group.isVisible ? "eye" : "eye.slash")
+                    .foregroundStyle(Theme.mutedInk)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(group.isVisible ? "Hide \(group.name)" : "Show \(group.name)")
+
+            Image(systemName: group.isCollapsed ? "chevron.right" : "chevron.down")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.mutedInk)
+                .frame(width: 14)
+            Image(systemName: group.isCollapsed ? "folder.fill" : "folder")
+                .foregroundStyle(Theme.primary)
+                .frame(width: 44, height: 34)
+                .opacity(group.isVisible ? 1 : 0.35)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.name).fontWeight(.semibold).foregroundStyle(Theme.ink).lineLimit(1)
+                Text("\(count) layer\(count == 1 ? "" : "s")"
+                     + (group.opacity < 0.999 ? " · \(Int((group.opacity * 100).rounded()))%" : ""))
+                    .font(.caption2).foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button { vm.addLayer(inGroup: group.id) } label: {
+                    Label("New Layer in Group", systemImage: "plus")
+                }
+                .disabled(!vm.canAddLayer)
+                Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
+                Menu {
+                    ForEach([1.0, 0.75, 0.5, 0.25], id: \.self) { value in
+                        Button {
+                            vm.setGroupOpacity(group.id, value, snapshotFirst: true)
+                        } label: {
+                            Label("\(Int(value * 100))%",
+                                  systemImage: (group.opacity * 100).rounded() == value * 100 ? "checkmark" : "circle.lefthalf.filled")
+                        }
+                    }
+                } label: {
+                    Label("Opacity", systemImage: "circle.lefthalf.filled")
+                }
+                if group.parentID != nil {
+                    Button { vm.moveGroupToTopLevel(group.id) } label: {
+                        Label("Move Out of Group", systemImage: "arrow.up.left")
+                    }
+                }
+                Button { vm.ungroup(group.id) } label: { Label("Ungroup", systemImage: "folder.badge.minus") }
+                Button(role: .destructive) {
+                    deletion = .deleteRows([.group(group, depth: depth, count: count)], in: vm)
+                } label: {
+                    Label("Delete Group", systemImage: "trash")
+                }
+                .disabled(count >= vm.document.layers.count)
+            } label: {
+                Image(systemName: "ellipsis.circle").foregroundStyle(Theme.mutedInk)
+            }
+            .accessibilityLabel("More for \(group.name)")
+        }
+        .padding(.leading, CGFloat(depth) * 18)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { vm.toggleGroupCollapsed(group.id) } }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("layerGroup")
+    }
+}
+
 struct LayerRow: View {
     @ObservedObject var vm: EditorViewModel
     let index: Int
     let layer: Layer
+    var depth: Int = 0
     @Binding var deletion: DeletionPrompt?
-    var onGroup: () -> Void
     var onRename: () -> Void
     var onOptions: () -> Void
     var onEditText: () -> Void = {}
     var onMoveText: () -> Void = {}
 
     var body: some View {
-        let depth = vm.document.layers.depth(at: index)
-        let next = vm.document.layers.subtree(at: index).upperBound
-        let hasNext = next < vm.document.layers.count && vm.document.layers[next].parentID == layer.parentID
-        let hasPrevious = vm.document.layers.prefix(index).contains { $0.parentID == layer.parentID }
         HStack(spacing: 10) {
             Button {
                 vm.document.layers[index].isVisible.toggle()
@@ -534,17 +710,11 @@ struct LayerRow: View {
             }
             .buttonStyle(.plain)
 
-            if depth > 0 {
-                Image(systemName: "arrow.turn.down.right")
-                    .font(.caption).foregroundStyle(Theme.primary)
-                    .padding(.leading, CGFloat(min(depth - 1, 3)) * 6)
-                    .accessibilityLabel("Sublayer, level \(depth)")
-            }
             // Procreate-style content preview.
             Image(uiImage: vm.layerThumbnail(index))
                 .resizable()
                 .scaledToFit()
-                .frame(width: depth > 0 ? 30 : 44, height: 34)
+                .frame(width: 44, height: 34)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -559,9 +729,6 @@ struct LayerRow: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    if let g = layer.groupName {
-                        Label(g, systemImage: "folder").font(.caption2).foregroundStyle(Theme.secondary)
-                    }
                     if layer.isReference {
                         Text("Reference").font(.caption2).foregroundStyle(Theme.secondary)
                     }
@@ -603,17 +770,6 @@ struct LayerRow: View {
             }
             Menu {
                 Button(action: onOptions) { Label("Layer Options…", systemImage: "slider.horizontal.3") }
-                if !layer.isReference {
-                    Button { vm.addSublayer(to: index) } label: {
-                        Label("Add Sublayer", systemImage: "plus.square.on.square")
-                    }
-                    .disabled(!vm.canAddLayer)
-                }
-                if layer.parentID != nil {
-                    Button { vm.detachSublayer(at: index) } label: {
-                        Label("Move to Top Level", systemImage: "arrow.turn.up.left")
-                    }
-                }
                 if index > 0 {
                     Button { vm.toggleClipping(index) } label: {
                         Label(layer.isClipped == true ? "Release Clipping Mask" : "Clipping Mask",
@@ -643,17 +799,30 @@ struct LayerRow: View {
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
                 Menu("Arrange") {
                     Button("Bring to Front") { vm.moveLayer(from: IndexSet(integer: index), to: vm.document.layers.count) }
-                        .disabled(!hasNext)
-                    Button("Bring Forward") { vm.moveLayer(from: IndexSet(integer: index), to: next + 1) }
-                        .disabled(!hasNext)
+                        .disabled(index == vm.document.layers.count - 1)
+                    Button("Bring Forward") { vm.moveLayer(from: IndexSet(integer: index), to: index + 2) }
+                        .disabled(index == vm.document.layers.count - 1)
                     Button("Send Backward") { vm.moveLayer(from: IndexSet(integer: index), to: index - 1) }
-                        .disabled(!hasPrevious)
+                        .disabled(index == 0)
                     Button("Send to Back") { vm.moveLayer(from: IndexSet(integer: index), to: 0) }
-                        .disabled(!hasPrevious)
+                        .disabled(index == 0)
                 }
-                Button(action: onGroup) { Label("Move to Group…", systemImage: "folder.badge.plus") }
-                if layer.groupName != nil {
-                    Button { vm.setGroup(at: index, to: nil) } label: { Label("Ungroup", systemImage: "folder.badge.minus") }
+                Menu {
+                    Button { vm.newGroup(containingLayer: index) } label: {
+                        Label("New Group", systemImage: "folder.badge.plus")
+                    }
+                    ForEach(vm.document.layerGroups.filter { $0.id != layer.groupID }) { g in
+                        Button { vm.moveLayer(layer.id, toGroup: g.id) } label: {
+                            Label(g.name, systemImage: "folder")
+                        }
+                    }
+                    if layer.groupID != nil {
+                        Button { vm.moveLayer(layer.id, toGroup: nil) } label: {
+                            Label("Remove from Group", systemImage: "folder.badge.minus")
+                        }
+                    }
+                } label: {
+                    Label("Group", systemImage: "folder")
                 }
                 Button { vm.document.layers[index].isLocked.toggle() } label: {
                     Label(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock")
@@ -674,7 +843,7 @@ struct LayerRow: View {
                 } label: {
                     Label("Opacity", systemImage: "circle.lefthalf.filled")
                 }
-                Button(role: .destructive) { deletion = .deleteLayers([layer], in: vm) } label: {
+                Button(role: .destructive) { deletion = .deleteRows([.layer(index: index, id: layer.id, depth: depth)], in: vm) } label: {
                     Label("Delete Layer", systemImage: "trash")
                 }
                 .disabled(vm.document.layers.count <= 1)
@@ -683,6 +852,7 @@ struct LayerRow: View {
             }
             .accessibilityLabel("More for \(layer.name)")
         }
+        .padding(.leading, CGFloat(depth) * 18)
         .contentShape(Rectangle())
         .onTapGesture { vm.setActiveLayer(index) }
     }

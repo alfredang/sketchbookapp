@@ -13,7 +13,9 @@ final class V18FeatureUITests: XCTestCase {
     private func launchNewSketch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
-        app.launchArguments += ["-fingerDrawing", "YES"]
+        // Shape Snap is off by default since 1.12 (nothing changes on lift
+        // unless asked for); these tests exercise it.
+        app.launchArguments += ["-fingerDrawing", "YES", "-shapeSnap", "YES"]
         app.launch()
         let newButton = app.buttons["New Sketch"].firstMatch
         if newButton.waitForExistence(timeout: 8) { newButton.tap() } else { app.buttons["New"].firstMatch.tap() }
@@ -151,9 +153,9 @@ final class V18FeatureUITests: XCTestCase {
         XCTAssertFalse(undoEnabled(app))
     }
 
-    // MARK: - 2 + 9. Stroke Smoothing / Brush Settings
+    // MARK: - 2 + 9. Brush Settings (saved per brush)
 
-    func testBrushSettingsSmoothingSavedPerBrush() {
+    func testBrushSettingsSavedPerBrush() {
         let app = launchNewSketch()
         app.buttons["Brushes"].firstMatch.tap()
         sleep(1)
@@ -165,13 +167,10 @@ final class V18FeatureUITests: XCTestCase {
         XCTAssertTrue(maxSize.waitForExistence(timeout: 5), "no size slider")
         reveal(app, maxSize)
         maxSize.adjust(toNormalizedSliderPosition: 0.7)
-        let smoothing = app.sliders["Stroke Smoothing"].firstMatch
-        reveal(app, smoothing)
-        XCTAssertTrue(smoothing.exists, "no smoothing slider")
-        smoothing.adjust(toNormalizedSliderPosition: 0.9)
-        let taper = app.sliders["Taper"].firstMatch
-        reveal(app, taper)
-        taper.adjust(toNormalizedSliderPosition: 0.6)
+        // The Pen draws directly with Apple Pencil (1.11): no Stroke Smoothing
+        // or Taper, which only app-drawn (effect) brushes have.
+        XCTAssertFalse(app.sliders["Stroke Smoothing"].firstMatch.exists,
+                       "a direct brush has no smoothing slider")
         sleep(1)
         shot("02-brush-settings")
         app.navigationBars.buttons["Done"].firstMatch.tap()
@@ -181,9 +180,9 @@ final class V18FeatureUITests: XCTestCase {
         // Re-open: values persisted, then Reset restores defaults.
         app.buttons["Brush Settings"].firstMatch.tap()
         sleep(1)
-        reveal(app, app.sliders["Stroke Smoothing"].firstMatch)
-        let v = (app.sliders["Stroke Smoothing"].firstMatch.value as? String) ?? ""
-        XCTAssertTrue(v.hasPrefix("8") || v.hasPrefix("9"), "smoothing not persisted: \(v)")
+        reveal(app, app.sliders["Maximum size"].firstMatch)
+        let v = (app.sliders["Maximum size"].firstMatch.value as? String) ?? ""
+        XCTAssertTrue(v.hasPrefix("6") || v.hasPrefix("7"), "maximum size not persisted: \(v)")
         tapWhenHittable(app, app.buttons["Reset brush settings"].firstMatch)
         sleep(1)
         app.navigationBars.buttons["Done"].firstMatch.tap()
