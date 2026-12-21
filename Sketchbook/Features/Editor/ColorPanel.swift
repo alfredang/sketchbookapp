@@ -198,7 +198,6 @@ struct ColorPanel: View {
     @State private var paletteError: String?
     @State private var paletteBusy = false
     @AppStorage("discPalette") private var discPaletteKey = "Dreamy Island"
-    @Environment(\.colorScheme) private var scheme
 
     private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
     private var profile: RGBProfile { vm.document.colourProfile }
@@ -232,8 +231,7 @@ struct ColorPanel: View {
             Divider()
             modePicker.padding(8).background(Theme.surface)
         }
-        .background(mode == .disc ? Color(hex: "#142035") : Theme.background)
-        .environment(\.colorScheme, mode == .disc ? .dark : scheme)
+        .background(Theme.background)
         .confirmDeletion($deletion)
         .onAppear {
             initial = vm.color
@@ -348,7 +346,7 @@ struct ColorPanel: View {
                 push(HSBA(channels, keepingHue: hsba.h), exact: channels)
             } label: {
                 RoundedRectangle(cornerRadius: 6).fill(initial).frame(width: 40, height: 26)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.4)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.ink.opacity(0.35)))
                     .frame(height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -357,7 +355,7 @@ struct ColorPanel: View {
                 .colourHighlight(true, shape: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Current colour")
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.ink)
     }
 
     private var discHistory: some View {
@@ -379,7 +377,7 @@ struct ColorPanel: View {
                         discSwatch(String(hex.suffix(7)), label: "Recent colour", source: hex.hasPrefix("P3:") ? .displayP3 : .sRGB).frame(width: 32)
                     }
                     ForEach(0..<max(0, 10 - vm.recentColors.count), id: \.self) { _ in
-                        Color.white.opacity(0.09).frame(width: 32, height: 32)
+                        Theme.ink.opacity(0.09).frame(width: 32, height: 32)
                     }
                 }
             }
@@ -392,6 +390,7 @@ struct ColorPanel: View {
     private func discSwatch(_ hex: String, label: String, source: RGBProfile = .sRGB) -> some View {
         let paint = source.paint(UIColor(hex: hex))
         return RoundedRectangle(cornerRadius: 3).fill(Color(uiColor: paint)).frame(height: 32)
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.ink.opacity(0.15)))
             .swatchTap("\(label) \(hex)") { select(paint) }
             .colourHighlight(profile.hex(UIColor(vm.color)) == profile.hex(paint), shape: RoundedRectangle(cornerRadius: 3))
     }
@@ -414,7 +413,7 @@ struct ColorPanel: View {
                     Image(systemName: "chevron.down").font(.caption)
                     Spacer()
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
                 .frame(minHeight: 32).contentShape(Rectangle())
             }
             .accessibilityLabel("Active palette")

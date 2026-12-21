@@ -57,6 +57,8 @@ struct SettingsView: View {
                     Picker("Theme", selection: $theme) {
                         ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
                     }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("appearanceTheme")
                 }
 
                 Section("Drawing") {
@@ -111,6 +113,7 @@ struct SettingsView: View {
                     HStack { Text("Version"); Spacer(); Text(versionString).foregroundStyle(Theme.mutedInk) }
                 }
             }
+            .preferredColorScheme((AppTheme(rawValue: theme) ?? .light).colorScheme)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
