@@ -360,7 +360,29 @@ enum BrushPreviewRenderer {
     }
 }
 
+@MainActor
+private extension DeletionPrompt {
+    static func clearLayer(_ layer: Layer, in vm: EditorViewModel) -> DeletionPrompt {
+        DeletionPrompt("Clear layer “\(layer.name)”?", message: "This removes the artwork and keeps the layer.", button: "Clear") {
+            if let index = vm.document.layers.firstIndex(where: { $0.id == layer.id }) {
+                vm.clearLayer(index)
+            }
+        }
+    }
+
+    static func deleteLayers(_ layers: [Layer], in vm: EditorViewModel) -> DeletionPrompt {
+        let ids = Set(layers.map(\.id))
+        let title = layers.count == 1 ? "Delete layer “\(layers[0].name)”?" : "Delete \(layers.count) layers?"
+        return DeletionPrompt(title, message: "Artwork on the selected layers will be removed. Other layers will be kept.") {
+            let indices = vm.document.layers.indices.filter { ids.contains(vm.document.layers[$0].id) }
+            guard indices.count < vm.document.layers.count else { return }
+            for index in indices.reversed() { vm.deleteLayer(at: index) }
+        }
+    }
+}
+
 struct LayersPanel: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
     /// When embedded in the iPad side panel we don't take the full title size.
     var embedded = false
@@ -407,7 +429,7 @@ struct LayersPanel: View {
                 }
                 Section("Layers") {
                     ForEach(Array(vm.document.layers.enumerated()), id: \.element.id) { idx, layer in
-                        LayerRow(vm: vm, index: idx, layer: layer,
+                        LayerRow(vm: vm, index: idx, layer: layer, deletion: $deletion,
                                  onGroup: {
                                      groupingIndex = idx
                                      newGroupName = layer.groupName ?? ""
@@ -423,8 +445,12 @@ struct LayersPanel: View {
                                      vm.movingTextLayerID = layer.id
                                      if !embedded { dismiss() }
                                  })
+                            .deleteDisabled(vm.document.layers.count <= 1)
                     }
-                    .onDelete { offsets in offsets.reversed().forEach { vm.deleteLayer(at: $0) } }
+                    .onDelete { offsets in
+                        guard !offsets.isEmpty, offsets.count < vm.document.layers.count else { return }
+                        deletion = .deleteLayers(offsets.map { vm.document.layers[$0] }, in: vm)
+                    }
                     .onMove { source, dest in vm.moveLayer(from: source, to: dest) }
                 }
                 Text("\(vm.document.layers.count) of \(vm.document.layerLimit) layers. "
@@ -434,6 +460,7 @@ struct LayersPanel: View {
                     .font(.caption).foregroundStyle(Theme.mutedInk)
                     .listRowBackground(Color.clear)
             }
+            .confirmDeletion($deletion)
             .navigationTitle("Layers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -486,6 +513,7 @@ struct LayerRow: View {
     @ObservedObject var vm: EditorViewModel
     let index: Int
     let layer: Layer
+    @Binding var deletion: DeletionPrompt?
     var onGroup: () -> Void
     var onRename: () -> Void
     var onOptions: () -> Void
@@ -610,7 +638,7 @@ struct LayerRow: View {
                     Button(action: onEditText) { Label("Edit Text…", systemImage: "textformat") }
                     Button(action: onMoveText) { Label("Move Text", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
                 }
-                Button { vm.clearLayer(index) } label: { Label("Clear", systemImage: "eraser") }
+                Button { deletion = .clearLayer(layer, in: vm) } label: { Label("Clear", systemImage: "eraser") }
                 Button { vm.setActiveLayer(index) } label: { Label("Select", systemImage: "hand.tap") }
                 Button(action: onRename) { Label("Rename…", systemImage: "pencil") }
                 Menu("Arrange") {
@@ -646,9 +674,10 @@ struct LayerRow: View {
                 } label: {
                     Label("Opacity", systemImage: "circle.lefthalf.filled")
                 }
-                Button(role: .destructive) { vm.deleteLayer(at: index) } label: {
+                Button(role: .destructive) { deletion = .deleteLayers([layer], in: vm) } label: {
                     Label("Delete Layer", systemImage: "trash")
                 }
+                .disabled(vm.document.layers.count <= 1)
             } label: {
                 Image(systemName: "ellipsis.circle").foregroundStyle(Theme.mutedInk)
             }
@@ -667,6 +696,7 @@ struct LayerOptionsTarget: Identifiable {
 /// Procreate-style Layer Options: opacity slider + blend modes, plus
 /// clipping mask, merge down and clear.
 struct LayerOptionsSheet: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
     let index: Int
     @Environment(\.dismiss) private var dismiss
@@ -728,12 +758,13 @@ struct LayerOptionsSheet: View {
                                 Label("Merge Down", systemImage: "arrow.down.to.line.compact")
                             }
                         }
-                        Button(role: .destructive) { vm.clearLayer(index) } label: {
+                        Button(role: .destructive) { deletion = .clearLayer(layer, in: vm) } label: {
                             Label("Clear Layer", systemImage: "eraser")
                         }
                     }
                 }
             }
+            .confirmDeletion($deletion)
             .navigationTitle(layer?.name ?? "Layer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

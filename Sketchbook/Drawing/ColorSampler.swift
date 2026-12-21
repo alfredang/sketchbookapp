@@ -11,13 +11,16 @@ final class ColorSampler {
     private let scaleX: CGFloat
     private let scaleY: CGFloat
 
-    init?(image: UIImage, canvasSize: CGSize) {
+    private let profile: RGBProfile
+
+    init?(image: UIImage, canvasSize: CGSize, profile: RGBProfile = .sRGB) {
+        self.profile = profile
         guard let cg = image.cgImage else { return nil }
         width = cg.width
         height = cg.height
         pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard let ctx = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8,
-                                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bytesPerRow: width * 4, space: profile.space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
         scaleX = CGFloat(width) / max(canvasSize.width, 1)
@@ -42,7 +45,7 @@ final class ColorSampler {
         guard alpha > 0.001 else { return .white }
         // Un-premultiply.
         func c(_ v: Int) -> CGFloat { min(1, CGFloat(v) / CGFloat(n) / 255 / alpha) }
-        return UIColor(red: c(r), green: c(g), blue: c(b), alpha: 1)
+        return profile.paint(UIColor(red: c(r), green: c(g), blue: c(b), alpha: 1))
     }
 }
 

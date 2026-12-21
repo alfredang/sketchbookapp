@@ -201,14 +201,28 @@ final class V18FeatureUITests: XCTestCase {
         openColourPanel(app, mode: "Palettes")
         XCTAssertTrue(app.buttons["Import"].firstMatch.exists)
         XCTAssertTrue(app.buttons["From Photo"].firstMatch.exists)
+        let copies = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete Essentials copy'"))
+        let existing = Set(copies.allElementsBoundByIndex.map(\.label))
         let menu = app.buttons["More options for Essentials"].firstMatch
         reveal(app, menu)
         tapWhenHittable(app, menu)
         let duplicate = app.buttons["Duplicate"].firstMatch
         XCTAssertTrue(duplicate.waitForExistence(timeout: 3))
         duplicate.tap()
-        let copy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete Essentials copy'")).firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 3))
+        let newCopy = copies.matching(NSPredicate(format: "NOT (label IN %@)", Array(existing))).firstMatch
+        guard newCopy.waitForExistence(timeout: 3) else { return XCTFail("Missing new palette copy") }
+        let trash = app.buttons[newCopy.label].firstMatch
+        for _ in 0..<8 where !trash.isHittable { app.swipeDown(velocity: .slow) }
+        tapWhenHittable(app, trash)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(trash.exists)
+        tapWhenHittable(app, trash)
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["Delete"].tap()
+        let removed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: trash)
+        wait(for: [removed], timeout: 3)
         XCTAssertTrue(menu.exists)
     }
 
@@ -221,13 +235,6 @@ final class V18FeatureUITests: XCTestCase {
             sleep(1)
             if mode == "Harmony" { XCTAssertTrue(app.buttons["Main colour"].firstMatch.isSelected) }
             shot("04-colour-\(mode.lowercased())")
-        }
-        // Palettes saved by earlier runs persist and push the built-in
-        // swatches out of reach: delete them first.
-        let oldPalette = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete Palette'")).firstMatch
-        var removed = 0
-        while oldPalette.waitForExistence(timeout: 1) && oldPalette.isHittable && removed < 40 {
-            oldPalette.tap(); removed += 1
         }
         // Palettes: create a palette, then pick a built-in swatch.
         tapWhenHittable(app, app.buttons["New palette"].firstMatch)

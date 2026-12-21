@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NewSketchSheet: View {
+    @State private var deletion: DeletionPrompt?
     var onCreate: (SketchDocument) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -12,6 +13,7 @@ struct NewSketchSheet: View {
     @State private var category: CanvasCategory = .popular
     @State private var spec: CanvasSpec = CanvasPresets.standard
     @State private var mySizes: [CanvasSpec] = CustomCanvasStore.load()
+    @State private var profile: RGBProfile = .sRGB
     @State private var paper: PaperColor = .white
     @State private var showCustom = false
 
@@ -36,6 +38,7 @@ struct NewSketchSheet: View {
                         .frame(width: 110)
                         .accessibilityIdentifier("canvasOrientation")
                     }
+                    RGBProfilePicker(profile: $profile)
                     categoryBar
                     canvasList
 
@@ -61,6 +64,7 @@ struct NewSketchSheet: View {
                 .padding(20)
             }
             .background(Theme.background.ignoresSafeArea())
+            .confirmDeletion($deletion)
             .navigationTitle("New Sketch")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showCustom) {
@@ -89,10 +93,11 @@ struct NewSketchSheet: View {
     }
 
     private func create(size: CGSize, spec: CanvasSpec) {
-        let doc = SketchDocument(title: title.isEmpty ? "Untitled" : title,
+        var doc = SketchDocument(title: title.isEmpty ? "Untitled" : title,
                                  template: template, size: size,
                                  backgroundHex: paper.hex,
                                  dpi: spec.dpi, maxLayers: spec.maxLayers)
+        doc.colourProfile = profile
         onCreate(doc)
     }
 
@@ -146,9 +151,11 @@ struct NewSketchSheet: View {
                     .contextMenu {
                         if category == .mine {
                             Button(role: .destructive) {
-                                CustomCanvasStore.remove(id: item.id)
-                                mySizes = CustomCanvasStore.load()
-                                if spec == item { spec = CanvasPresets.standard }
+                                deletion = DeletionPrompt("Delete canvas preset “\(item.name)”?", message: "Existing sketches will stay unchanged.") {
+                                    CustomCanvasStore.remove(id: item.id)
+                                    mySizes = CustomCanvasStore.load()
+                                    if spec == item { spec = CanvasPresets.standard }
+                                }
                             } label: { Label("Delete", systemImage: "trash") }
                         }
                     }

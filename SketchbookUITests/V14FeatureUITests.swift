@@ -272,6 +272,9 @@ final class V14FeatureUITests: XCTestCase {
         let del = app.buttons["Delete page 1"].firstMatch
         XCTAssertTrue(del.waitForExistence(timeout: 5))
         del.tap()
+        let confirm = app.alerts.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
         sleep(1)
         XCTAssertTrue(app.staticTexts["pageIndicator"].label.contains("1 / 1"))
         snapshot("v14-12-page-deleted")

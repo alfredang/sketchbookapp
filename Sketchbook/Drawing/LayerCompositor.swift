@@ -32,12 +32,11 @@ enum LayerCompositor {
                           scale: CGFloat = 1) -> UIImage {
         renderInLightMode {
             let size = document.canvasSize
-            let renderer = UIGraphicsImageRenderer(size: size, format: format(scale: scale))
-            return renderer.image { ctx in
+            return document.colourProfile.render(size: size, scale: scale) { ctx in
                 let rect = CGRect(origin: .zero, size: size)
                 if includeBackground {
                     UIColor(hex: document.backgroundHex).setFill()
-                    ctx.cgContext.fill(rect)
+                    ctx.fill(rect)
                     TemplateRenderer.render(document.template, size: size,
                                             backgroundColor: .clear).draw(in: rect)
                 }

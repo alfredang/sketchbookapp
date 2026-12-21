@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GalleryView: View {
+    @State private var deletion: DeletionPrompt?
     @EnvironmentObject private var store: DocumentStore
     @State private var newSketch: SketchDocument?
     @State private var openSketch: SketchDocument?
@@ -35,7 +36,12 @@ struct GalleryView: View {
                                               systemImage: doc.isFavorite ? "star.slash" : "star")
                                     }
                                     Button { store.duplicate(doc) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                                    Button(role: .destructive) { store.delete(doc) } label: { Label("Delete", systemImage: "trash") }
+                                    Button(role: .destructive) {
+                                        deletion = DeletionPrompt("Delete sketch “\(doc.title)”?",
+                                                                  message: "All pages and layers will be permanently deleted.") {
+                                            store.delete(doc)
+                                        }
+                                    } label: { Label("Delete", systemImage: "trash") }
                                 }
                         }
                     }
@@ -43,6 +49,7 @@ struct GalleryView: View {
                 }
             }
             .background(Theme.background.ignoresSafeArea())
+            .confirmDeletion($deletion)
             .navigationTitle("Sketches")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

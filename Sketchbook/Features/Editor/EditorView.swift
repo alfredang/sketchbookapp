@@ -4,6 +4,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 struct EditorView: View {
+    @State private var deletion: DeletionPrompt?
     @EnvironmentObject private var store: DocumentStore
     @StateObject private var vm: EditorViewModel
     @Environment(\.dismiss) private var dismiss
@@ -61,6 +62,12 @@ struct EditorView: View {
     @State private var pagesPanelCollapsed = true
 
     // Confirmation for destructive "all pages" actions.
+    private func requestClearPage() {
+        deletion = DeletionPrompt("Clear page \(vm.currentPage + 1)?", message: "This will clear the artwork on this page.", button: "Clear") {
+            vm.clearCurrentPage()
+        }
+    }
+
     private enum PageConfirm { case clearAll, deleteAll }
     @State private var confirm: PageConfirm?
 
@@ -155,6 +162,7 @@ struct EditorView: View {
                        backgroundHex: vm.document.backgroundHex,
                        template: vm.document.template)
         }
+        .confirmDeletion($deletion)
         .onAppear {
             vm.attach(store: store)
             CastSession.shared.attach(vm)
@@ -303,10 +311,17 @@ struct EditorView: View {
             Button { vm.addPageBefore() } label: { Label("Add Page Before", systemImage: "arrow.up.to.line") }
             Button { vm.addPageAfter() } label: { Label("Add Page After", systemImage: "arrow.down.to.line") }
             Divider()
-            Button { vm.clearCurrentPage() } label: { Label("Clear Current Page", systemImage: "eraser") }
+            Button { requestClearPage() } label: { Label("Clear Current Page", systemImage: "eraser") }
             Button { confirm = .clearAll } label: { Label("Clear All Pages", systemImage: "eraser.line.dashed") }
             Divider()
-            Button(role: .destructive) { vm.deleteCurrentPage() } label: {
+            Button(role: .destructive) {
+                deletion = DeletionPrompt("Delete page \(vm.currentPage + 1)?",
+                                          message: vm.document.pages.count == 1
+                                            ? "This is the only page. Its contents will be cleared."
+                                            : "All layers on this page will be removed.") {
+                    vm.deleteCurrentPage()
+                }
+            } label: {
                 Label("Delete Current Page", systemImage: "trash")
             }
             Button(role: .destructive) { confirm = .deleteAll } label: {
@@ -489,7 +504,7 @@ struct EditorView: View {
             .help("Colour")
             .accessibilityElement()
             .accessibilityLabel("Colour")
-            .accessibilityValue(UIColor(vm.color).hexString)
+            .accessibilityValue(vm.document.colourProfile.hex(UIColor(vm.color)))
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Drag onto the canvas to fill an area")
             .accessibilityAction { openColorPanel() }
@@ -1016,7 +1031,7 @@ struct EditorView: View {
                 Divider()
                 Button(role: .destructive) {
                     showWidth = false
-                    vm.clearCurrentPage()
+                    requestClearPage()
                 } label: {
                     Label("Clear Current Page", systemImage: "eraser")
                 }

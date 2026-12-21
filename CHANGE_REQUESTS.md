@@ -44,6 +44,15 @@ Tick each item after verifying it on the device.
 
 - [ ] (#47) Enable linear and radial fills for closed shapes. Check two-colour and library gradients, direction, reversal, transforms, undo and reopening on iPad.
 
+- [ ] (#48) Fix palette import through Files. Test a .swatches file, a renamed ZIP, an extracted Swatches.json and its enclosing folder on iPad, including iCloud Drive. Check that From Photo still works.
+
+- [ ] (#49) Confirm before deleting palettes, swatches, sketches, pages, layers, selections, gradients, gradient points and canvas presets or clearing artwork or colour history. Test Cancel and confirm from menus, trash buttons and layer swipes on iPad.
+
+- [ ] (#50) Choose sRGB or Display P3 in New Sketch or Colours → Value. Reopen the sketch and check the selection. Older sketches default to sRGB.
+- [ ] (#51) Lower colour opacity, enter #53A09E and tap Set. Verify full colour opacity and RGB 83, 160, 158. Brush and layer opacity remain independent.
+- [ ] (#52) Compare solid fills in Sketchbook and Procreate using the same profile, Normal layers and full opacity. Export PNGs, check the embedded profiles and sample the centre of each fill in the same colour space. Check #53A09E, #6CAED2 and #FF0000. Allow one channel level for rounding. Record app versions and results.
+- [ ] (#53) Import sRGB and Display P3 palettes from Procreate. Check the swatches after duplicating, editing, reopening and sharing back to Procreate.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at sizes 1, 30 and 60 with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

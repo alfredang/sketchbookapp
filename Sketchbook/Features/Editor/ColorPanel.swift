@@ -80,6 +80,29 @@ struct ColorPalette: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var colors: [String]
+    // Absent on legacy and built-in palettes. Indices track non-empty swatches.
+    var profiles: [RGBProfile]? = nil
+
+    func profile(at index: Int) -> RGBProfile {
+        guard let profiles, profiles.indices.contains(index) else { return .sRGB }
+        return profiles[index]
+    }
+
+    func paint(at index: Int) -> UIColor {
+        profile(at: index).paint(UIColor(hex: colors[index]))
+    }
+
+    mutating func append(_ hex: String, profile: RGBProfile) {
+        guard !colors.indices.contains(where: { colors[$0] == hex && self.profile(at: $0) == profile }) else { return }
+        if profiles == nil && profile != .sRGB { profiles = Array(repeating: .sRGB, count: colors.count) }
+        profiles?.append(profile)
+        colors.append(hex)
+    }
+
+    mutating func remove(at index: Int) {
+        colors.remove(at: index)
+        if profiles?.indices.contains(index) == true { profiles?.remove(at: index) }
+    }
 }
 
 /// User palettes persisted in UserDefaults.
@@ -117,8 +140,8 @@ final class PaletteStore: ObservableObject {
         if let data = try? JSONEncoder().encode(palettes) { UserDefaults.standard.set(data, forKey: key) }
     }
 
-    func newPalette(with hex: String?) {
-        palettes.append(ColorPalette(name: "Palette \(palettes.count + 1)", colors: hex.map { [$0] } ?? []))
+    func newPalette(with hex: String?, profile: RGBProfile = .sRGB) {
+        palettes.append(ColorPalette(name: "Palette \(palettes.count + 1)", colors: hex.map { [$0] } ?? [], profiles: hex.map { _ in [profile] }))
     }
 
     func addCopy(_ palette: ColorPalette, duplicate: Bool = false) {
@@ -130,7 +153,7 @@ final class PaletteStore: ObservableObject {
             name = "\(base) \(suffix)"
             suffix += 1
         }
-        palettes.insert(ColorPalette(name: name, colors: palette.colors), at: 0)
+        palettes.insert(ColorPalette(name: name, colors: palette.colors, profiles: palette.profiles), at: 0)
     }
 }
 
@@ -155,6 +178,7 @@ struct ColorPanelSheet: View {
 /// row of recently used colours. Embedded in the iPad side panel, or shown as
 /// a sheet on iPhone.
 struct ColorPanel: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
     @ObservedObject private var store = PaletteStore.shared
     @State private var renameID: UUID?
@@ -177,6 +201,11 @@ struct ColorPanel: View {
     @Environment(\.colorScheme) private var scheme
 
     private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
+    private var profile: RGBProfile { vm.document.colourProfile }
+    private func wheelColour(_ hue: Double, saturation: Double = 1) -> Color {
+        Color(uiColor: profile.paint(UIColor(hue: hue, saturation: saturation, brightness: 1, alpha: 1)))
+    }
+    private var currentPaint: Color { Color(uiColor: profile.paint(hsba.uiColor)) }
     private var harmony: HarmonyKind { HarmonyKind(rawValue: harmonyRaw) ?? .complementary }
 
     var body: some View {
@@ -205,14 +234,15 @@ struct ColorPanel: View {
         }
         .background(mode == .disc ? Color(hex: "#142035") : Theme.background)
         .environment(\.colorScheme, mode == .disc ? .dark : scheme)
+        .confirmDeletion($deletion)
         .onAppear {
             initial = vm.color
-            pull(UIColor(vm.color))
+            pull(profile.channels(of: UIColor(vm.color)))
         }
-        .onChange(of: UIColor(vm.color).hexString + "\(UIColor(vm.color).cgColor.alpha)") { _, _ in
-            let ui = UIColor(vm.color)
+        .onChange(of: profile.hex(UIColor(vm.color)) + "\(UIColor(vm.color).cgColor.alpha)") { _, _ in
+            let ui = profile.channels(of: UIColor(vm.color))
             if ui.hexString + "\(ui.cgColor.alpha)" != lastWritten {
-                initial = hsba.color
+                initial = currentPaint
                 pull(ui)
             }
         }
@@ -231,14 +261,12 @@ struct ColorPanel: View {
         let ui = exact ?? c.uiColor
         lastWritten = ui.hexString + "\(ui.cgColor.alpha)"
         hexText = ui.hexString
-        vm.color = Color(uiColor: ui)
+        vm.color = Color(uiColor: profile.paint(ui))
     }
 
-    private func set(hex: String) {
-        if UIColor(vm.color).hexString != hex { initial = vm.color }
-        // Push the exact hex colour (not the HSB round trip) so the value the user typed
-        // or tapped is the value that paints.
-        let ui = UIColor(hex: hex).withAlphaComponent(hsba.a)
+    private func select(_ paint: UIColor, opaque: Bool = false) {
+        let ui = profile.channels(of: paint).withAlphaComponent(opaque ? 1 : hsba.a)
+        if profile.hex(UIColor(vm.color)) != ui.hexString { initial = vm.color }
         push(HSBA(ui, keepingHue: hsba.h), exact: ui)
     }
 
@@ -248,7 +276,7 @@ struct ColorPanel: View {
         HStack(spacing: 12) {
             HStack(spacing: 0) {
                 Rectangle().fill(initial).accessibilityLabel("Previous colour")
-                Rectangle().fill(hsba.color).accessibilityLabel("Current colour")
+                Rectangle().fill(currentPaint).accessibilityLabel("Current colour")
                     .colourHighlight(true, shape: RoundedRectangle(cornerRadius: 8))
             }
             .frame(width: 84, height: 34)
@@ -316,7 +344,8 @@ struct ColorPanel: View {
             Button {
                 let previous = initial
                 initial = vm.color
-                push(HSBA(UIColor(previous), keepingHue: hsba.h), exact: UIColor(previous))
+                let channels = profile.channels(of: UIColor(previous))
+                push(HSBA(channels, keepingHue: hsba.h), exact: channels)
             } label: {
                 RoundedRectangle(cornerRadius: 6).fill(initial).frame(width: 40, height: 26)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.4)))
@@ -324,7 +353,7 @@ struct ColorPanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous colour")
-            RoundedRectangle(cornerRadius: 6).fill(hsba.color).frame(width: 40, height: 26)
+            RoundedRectangle(cornerRadius: 6).fill(currentPaint).frame(width: 40, height: 26)
                 .colourHighlight(true, shape: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Current colour")
         }
@@ -336,14 +365,18 @@ struct ColorPanel: View {
             HStack {
                 Text("History").font(.subheadline.weight(.semibold))
                 Spacer()
-                Button("Clear") { vm.clearColourHistory() }
+                Button("Clear") {
+                    deletion = DeletionPrompt("Clear colour history?", message: "Your saved palettes will stay available.", button: "Clear") {
+                        vm.clearColourHistory()
+                    }
+                }
                     .font(.caption).buttonStyle(.bordered).disabled(vm.recentColors.isEmpty)
                     .accessibilityLabel("Clear colour history")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
                     ForEach(vm.recentColors, id: \.self) { hex in
-                        discSwatch(hex, label: "Recent colour").frame(width: 32)
+                        discSwatch(String(hex.suffix(7)), label: "Recent colour", source: hex.hasPrefix("P3:") ? .displayP3 : .sRGB).frame(width: 32)
                     }
                     ForEach(0..<max(0, 10 - vm.recentColors.count), id: \.self) { _ in
                         Color.white.opacity(0.09).frame(width: 32, height: 32)
@@ -356,10 +389,11 @@ struct ColorPanel: View {
         .accessibilityIdentifier("recentColors")
     }
 
-    private func discSwatch(_ hex: String, label: String) -> some View {
-        RoundedRectangle(cornerRadius: 3).fill(Color(hex: hex)).frame(height: 32)
-            .swatchTap("\(label) \(hex)") { set(hex: hex) }
-            .colourHighlight(UIColor(vm.color).hexString == hex, shape: RoundedRectangle(cornerRadius: 3))
+    private func discSwatch(_ hex: String, label: String, source: RGBProfile = .sRGB) -> some View {
+        let paint = source.paint(UIColor(hex: hex))
+        return RoundedRectangle(cornerRadius: 3).fill(Color(uiColor: paint)).frame(height: 32)
+            .swatchTap("\(label) \(hex)") { select(paint) }
+            .colourHighlight(profile.hex(UIColor(vm.color)) == profile.hex(paint), shape: RoundedRectangle(cornerRadius: 3))
     }
 
     private var discPalette: some View {
@@ -389,8 +423,8 @@ struct ColorPanel: View {
                 Text("Add colours in Palettes.").font(.caption)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(Array(selected.colors.enumerated()), id: \.offset) { _, hex in
-                    discSwatch(hex, label: "Swatch")
+                ForEach(Array(selected.colors.enumerated()), id: \.offset) { index, hex in
+                    discSwatch(hex, label: "Swatch", source: selected.profile(at: index))
                 }
             }
         }
@@ -425,7 +459,7 @@ struct ColorPanel: View {
                     .accessibilityAdjustableAction { dir in
                         push(hsba.withHue(hsba.h + (dir == .increment ? 1 : -1) / 36))
                     }
-                knob(Color(hue: hsba.h, saturation: 1, brightness: 1))
+                knob(wheelColour(hsba.h))
                     .scaleEffect(ring / 29)
                     .position(x: r + (r - ring / 2) * cos(hsba.h * 2 * .pi),
                               y: r - (r - ring / 2) * sin(hsba.h * 2 * .pi))
@@ -448,7 +482,7 @@ struct ColorPanel: View {
         let rad = d / 2
         let p = DiscMapping.point(s: hsba.s, b: hsba.b)
         return ZStack {
-            Color(hue: hsba.h, saturation: 1, brightness: 1)
+            wheelColour(hsba.h)
             Image(uiImage: DiscMapping.whiteMask).resizable().interpolation(.high)
             Image(uiImage: DiscMapping.blackMask).resizable().interpolation(.high)
         }
@@ -458,7 +492,7 @@ struct ColorPanel: View {
         .overlay(
             Circle().stroke(.white, lineWidth: 2)
                 .frame(width: 18, height: 18)
-                .background(Circle().fill(hsba.color.opacity(1)))
+                .background(Circle().fill(currentPaint.opacity(1)))
                 .overlay(Circle().stroke(.black.opacity(0.3), lineWidth: 1).padding(-2))
                 .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
                 .position(x: rad + p.x * rad, y: rad + p.y * rad)
@@ -485,7 +519,7 @@ struct ColorPanel: View {
     }
 
     private var hueStops: [Color] {
-        (0...12).map { Color(hue: Double($0) / 12, saturation: 1, brightness: 1) }
+        (0...12).map { wheelColour(Double($0) / 12) }
     }
 
     private func knob(_ fill: Color) -> some View {
@@ -499,10 +533,10 @@ struct ColorPanel: View {
     /// Saturation (x) × brightness (y) field for the current hue.
     private func sbSquare(width: CGFloat, height: CGFloat) -> some View {
         ZStack {
-            Color(hue: hsba.h, saturation: 1, brightness: 1)
+            wheelColour(hsba.h)
             LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
             LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
-            knob(hsba.color.opacity(1))
+            knob(currentPaint.opacity(1))
                 .position(x: hsba.s * width, y: (1 - hsba.b) * height)
                 .allowsHitTesting(false)
         }
@@ -532,7 +566,7 @@ struct ColorPanel: View {
             GradientSlider(value: Binding(get: { hsba.h }, set: { push(hsba.withHue($0)) }),
                            colors: hueStops, label: "Hue")
             GradientSlider(value: Binding(get: { hsba.a }, set: { var c = hsba; c.a = max($0, 0.02); push(c) }),
-                           colors: [hsba.color.opacity(0), hsba.color.opacity(1)], label: "Opacity")
+                           colors: [currentPaint.opacity(0), currentPaint.opacity(1)], label: "Opacity")
         }
     }
 
@@ -564,10 +598,10 @@ struct ColorPanel: View {
                                                  startRadius: 0, endRadius: r))
                     Circle().fill(Color.black.opacity(1 - hsba.b))
                     ForEach(Array(harmonyColors.dropFirst().enumerated()), id: \.offset) { _, c in
-                        knob(c.color).scaleEffect(0.75)
+                        knob(Color(uiColor: profile.paint(c.uiColor))).scaleEffect(0.75)
                             .position(wheelPoint(c, r: r))
                     }
-                    knob(hsba.color).position(wheelPoint(hsba, r: r))
+                    knob(currentPaint).position(wheelPoint(hsba, r: r))
                 }
                 .frame(width: side, height: side)
                 .contentShape(Circle())
@@ -583,11 +617,11 @@ struct ColorPanel: View {
             }
             .frame(height: 260)
             GradientSlider(value: Binding(get: { hsba.b }, set: { var c = hsba; c.b = $0; push(c) }),
-                           colors: [.black, Color(hue: hsba.h, saturation: hsba.s, brightness: 1)],
+                           colors: [.black, wheelColour(hsba.h, saturation: hsba.s)],
                            label: "Brightness")
             HStack(spacing: 10) {
                 ForEach(Array(harmonyColors.enumerated()), id: \.offset) { i, c in
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.color)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: profile.paint(c.uiColor)))
                         .frame(height: 40)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink.opacity(0.15)))
                         .swatchTap(i == 0 ? "Main colour" : "Harmony colour \(i)") { push(c) }
@@ -613,6 +647,13 @@ struct ColorPanel: View {
         var rr: CGFloat = 0, gg: CGFloat = 0, bb: CGFloat = 0, aa: CGFloat = 0
         ui.getRed(&rr, green: &gg, blue: &bb, alpha: &aa)
         return VStack(alignment: .leading, spacing: 10) {
+            RGBProfilePicker(profile: Binding(get: { profile }, set: { next in
+                guard profile != next else { return }
+                vm.document.colourProfile = next
+                pull(next.channels(of: UIColor(vm.color)))
+            }))
+            Text("Sets RGB and HEX values for new colours. Existing artwork stays unchanged.")
+                .font(.caption).foregroundStyle(.secondary)
             valueRow("H", Binding(get: { hsba.h * 360 }, set: { push(hsba.withHue($0 / 360)) }), 0...360, "°", id: "Hue")
             valueRow("S", Binding(get: { hsba.s * 100 }, set: { var c = hsba; c.s = $0 / 100; push(c) }), 0...100, "%", id: "Saturation")
             valueRow("B", Binding(get: { hsba.b * 100 }, set: { var c = hsba; c.b = $0 / 100; push(c) }), 0...100, "%", id: "Brightness")
@@ -638,11 +679,8 @@ struct ColorPanel: View {
     }
 
     private func applyHex() {
-        var s = hexText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if !s.hasPrefix("#") { s = "#" + s }
-        let digits = s.dropFirst()
-        guard digits.count == 6, digits.allSatisfy({ $0.isHexDigit }) else { hexText = hsba.uiColor.hexString; return }
-        set(hex: s)
+        guard let paint = profile.input(hexText) else { hexText = hsba.uiColor.hexString; return }
+        select(paint, opaque: true)
     }
 
     private func setRGB(r: Double, g: Double, b: Double) {
@@ -670,7 +708,7 @@ struct ColorPanel: View {
                 Text("MY PALETTES").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
                 Spacer()
                 Button {
-                    store.newPalette(with: hsba.uiColor.hexString)
+                    store.newPalette(with: hsba.uiColor.hexString, profile: profile)
                 } label: { Label("New Palette", systemImage: "plus") .font(.subheadline) }
                 .accessibilityLabel("New palette")
             }
@@ -685,7 +723,7 @@ struct ColorPanel: View {
             }
             .font(.subheadline)
             .disabled(paletteBusy)
-            Text("Import a .swatches file or choose an image to extract up to 14 colours.")
+            Text("Import a .swatches file, ZIP, or folder containing Swatches.json. Choose an image to extract up to 14 colours.")
                 .font(.caption).foregroundStyle(Theme.mutedInk)
             if store.palettes.isEmpty {
                 Text("Create a palette to keep colours you use often. It starts with the current colour.")
@@ -699,7 +737,7 @@ struct ColorPanel: View {
                 paletteView(palette, editable: false)
             }
         }
-        .fileImporter(isPresented: $importingPalette, allowedContentTypes: [.data]) { result in
+        .fileImporter(isPresented: $importingPalette, allowedContentTypes: [.data, .folder]) { result in
             switch result {
             case .success(let url):
                 importPalette { try PaletteTransfer.read(url) }
@@ -788,12 +826,16 @@ struct ColorPanel: View {
                     Button {
                         if let i = store.palettes.firstIndex(where: { $0.id == palette.id }) {
                             let hex = hsba.uiColor.hexString
-                            if !store.palettes[i].colors.contains(hex) { store.palettes[i].colors.append(hex) }
+                            store.palettes[i].append(hex, profile: profile)
                         }
                     } label: { Image(systemName: "plus.circle") }
                     .accessibilityLabel("Add current colour to \(palette.name)")
                     Button(role: .destructive) {
-                        store.palettes.removeAll { $0.id == palette.id }
+                        deletion = DeletionPrompt("Delete palette “\(palette.name)”?",
+                                                  message: "All \(palette.colors.count) swatches will be removed from My Palettes. Your artwork will stay unchanged. This cannot be undone.") {
+                            if discPaletteKey == palette.id.uuidString { discPaletteKey = "Dreamy Island" }
+                            store.palettes.removeAll { $0.id == palette.id }
+                        }
                     } label: { Image(systemName: "trash") }
                     .accessibilityLabel("Delete \(palette.name)")
                 }
@@ -801,19 +843,22 @@ struct ColorPanel: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
                 ForEach(Array(palette.colors.enumerated()), id: \.offset) { index, hex in
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: hex))
+                    let paint = palette.paint(at: index)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(uiColor: paint))
                         .frame(height: 32)
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
-                        .swatchTap("Swatch \(hex)") { set(hex: hex) }
-                        .colourHighlight(UIColor(hex: hex).hexString == UIColor(vm.color).hexString,
+                        .swatchTap("Swatch \(hex)") { select(paint) }
+                        .colourHighlight(profile.hex(paint) == profile.hex(UIColor(vm.color)),
                                          shape: RoundedRectangle(cornerRadius: 7))
                     .contextMenu {
                         if editable {
                             Button(role: .destructive) {
-                                if let i = store.palettes.firstIndex(where: { $0.id == palette.id }),
-                                   store.palettes[i].colors.indices.contains(index),
-                                   store.palettes[i].colors[index] == hex {
-                                    store.palettes[i].colors.remove(at: index)
+                                deletion = DeletionPrompt("Remove \(hex) from “\(palette.name)”?", button: "Remove") {
+                                    if let i = store.palettes.firstIndex(where: { $0.id == palette.id }),
+                                       store.palettes[i].colors.indices.contains(index),
+                                       store.palettes[i].colors[index] == hex {
+                                        store.palettes[i].remove(at: index)
+                                    }
                                 }
                             } label: { Label("Remove Colour", systemImage: "minus.circle") }
                         }
@@ -828,7 +873,7 @@ struct ColorPanel: View {
     // MARK: - Recent
 
     private var recentRow: some View {
-        let currentHex = UIColor(vm.color).hexString
+        let currentHex = profile.hex(UIColor(vm.color))
         return VStack(alignment: .leading, spacing: 6) {
             Text("RECENT").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
             if vm.recentColors.isEmpty {
@@ -837,11 +882,13 @@ struct ColorPanel: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
                         ForEach(vm.recentColors, id: \.self) { hex in
-                            let selected = hex == currentHex
-                            Circle().fill(Color(hex: hex)).frame(width: 30, height: 30)
+                            let source: RGBProfile = hex.hasPrefix("P3:") ? .displayP3 : .sRGB
+                            let paint = source.paint(UIColor(hex: String(hex.suffix(7))))
+                            let selected = profile.hex(paint) == currentHex
+                            Circle().fill(Color(uiColor: paint)).frame(width: 30, height: 30)
                                 .overlay(Circle().stroke(Theme.ink.opacity(0.2)))
                                 .padding(4)
-                                .swatchTap("Recent colour \(hex)") { set(hex: hex) }
+                                .swatchTap("Recent colour \(hex)") { select(paint) }
                                 .colourHighlight(selected, shape: Circle())
                         }
                     }

@@ -9,14 +9,14 @@ enum FloodFill {
     ///   - point: seed point in `base`'s pixel coordinate space.
     ///   - fillColor: the color to paint.
     ///   - tolerance: 0...1 color match tolerance.
-    static func fill(in base: UIImage, at point: CGPoint, with fillColor: UIColor, tolerance: CGFloat = 0.12) -> UIImage? {
-        fillRegion(in: base, at: point, with: fillColor, tolerance: tolerance)?.image
+    static func fill(in base: UIImage, at point: CGPoint, with fillColor: UIColor, tolerance: CGFloat = 0.12, profile: RGBProfile = .sRGB) -> UIImage? {
+        fillRegion(in: base, at: point, with: fillColor, tolerance: tolerance, profile: profile)?.image
     }
 
     /// The same fill, plus the filled region's bounding box (pixels), which a
     /// gradient fill needs to span the region.
     static func fillRegion(in base: UIImage, at point: CGPoint, with fillColor: UIColor,
-                           tolerance: CGFloat = 0.12) -> (image: UIImage, bounds: CGRect)? {
+                           tolerance: CGFloat = 0.12, profile: RGBProfile = .sRGB) -> (image: UIImage, bounds: CGRect)? {
         guard let cg = base.cgImage else { return nil }
         let width = cg.width, height = cg.height
         let sx = Int(point.x), sy = Int(point.y)
@@ -24,7 +24,7 @@ enum FloodFill {
 
         let bytesPerPixel = 4
         let bytesPerRow = bytesPerPixel * width
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let colorSpace = profile.space
         var src = [UInt8](repeating: 0, count: bytesPerRow * height)
         guard let ctx = CGContext(data: &src, width: width, height: height, bitsPerComponent: 8,
                                   bytesPerRow: bytesPerRow, space: colorSpace,
@@ -37,9 +37,10 @@ enum FloodFill {
 
         // Output buffer (transparent) we paint into.
         var out = [UInt8](repeating: 0, count: bytesPerRow * height)
-        var fr: CGFloat = 0, fg: CGFloat = 0, fb: CGFloat = 0, fa: CGFloat = 0
-        fillColor.getRed(&fr, green: &fg, blue: &fb, alpha: &fa)
-        let cr = UInt8(fr * 255), cg2 = UInt8(fg * 255), cb = UInt8(fb * 255), ca = UInt8(fa * 255)
+        let rgba = profile.components(of: fillColor)
+        let ca = UInt8((rgba[3] * 255).rounded())
+        func premultiplied(_ value: CGFloat) -> UInt8 { UInt8((value * rgba[3] * 255).rounded()) }
+        let cr = premultiplied(rgba[0]), cg2 = premultiplied(rgba[1]), cb = premultiplied(rgba[2])
 
         // Scanline span fill over raw buffers: fills whole horizontal runs and
         // pushes at most one seed per run above/below — orders of magnitude

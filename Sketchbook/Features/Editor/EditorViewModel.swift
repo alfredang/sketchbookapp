@@ -1204,7 +1204,7 @@ final class EditorViewModel: ObservableObject {
             ? LayerCompositor.composite(document, includeReference: false,
                                         includeBackground: false, scale: 1)
             : LayerCompositor.renderLayers(refs, size: document.canvasSize)
-        guard let patch = FloodFill.fill(in: base, at: point, with: UIColor(color)) else { return }
+        guard let patch = FloodFill.fill(in: base, at: point, with: UIColor(color), profile: document.colourProfile) else { return }
         snapshot()
         noteColorUsed()
         let size = document.canvasSize
@@ -1217,10 +1217,7 @@ final class EditorViewModel: ObservableObject {
             document.layers[activeIndex].drawing = PKDrawing()
         } else {
             // Composite the filled patch onto the active layer's raster image.
-            let format = UIGraphicsImageRendererFormat.default()
-            format.scale = 1
-            format.opaque = false
-            merged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            merged = document.colourProfile.render(size: size, scale: 1) { _ in
                 let rect = CGRect(origin: .zero, size: size)
                 layer.image?.draw(in: rect)
                 patch.draw(in: rect)

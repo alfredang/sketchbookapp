@@ -37,7 +37,7 @@ extension EditorViewModel {
 
     /// Remember the current colour as recently used (newest first, max 12).
     func noteColorUsed() {
-        let hex = UIColor(color).hexString
+        let hex = (document.colourProfile == .displayP3 ? "P3:" : "") + document.colourProfile.hex(UIColor(color))
         var list = recentColors.filter { $0 != hex }
         list.insert(hex, at: 0)
         if list.count > 12 { list.removeLast(list.count - 12) }
@@ -62,7 +62,7 @@ extension EditorViewModel {
     func eyedropperBegin(at point: CGPoint) {
         let snapshotImage = LayerCompositor.composite(document, includeReference: false,
                                                       includeBackground: true, scale: 1)
-        colorSampler = ColorSampler(image: snapshotImage, canvasSize: document.canvasSize)
+        colorSampler = ColorSampler(image: snapshotImage, canvasSize: document.canvasSize, profile: document.colourProfile)
         eyedropperMove(to: point)
     }
 

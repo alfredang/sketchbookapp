@@ -55,6 +55,7 @@ struct AdjustmentsPanel: View {
 
 /// Controls page for one adjustment with a live preview of the layer.
 struct AdjustmentDetail: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
     let adjustment: SketchAdjustment
     var onApplied: () -> Void
@@ -107,6 +108,7 @@ struct AdjustmentDetail: View {
             .padding(16)
         }
         .background(Theme.background)
+        .confirmDeletion($deletion)
         .navigationTitle(adjustment.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -192,7 +194,9 @@ struct AdjustmentDetail: View {
                                 Label(g.isCustom ? "Edit" : "Duplicate & Edit", systemImage: "slider.horizontal.3")
                             }
                             if g.isCustom {
-                                Button(role: .destructive) { library.delete(g) } label: {
+                                Button(role: .destructive) {
+                                    deletion = DeletionPrompt("Delete gradient “\(g.name)”?") { library.delete(g) }
+                                } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                             }
@@ -280,6 +284,7 @@ struct AdjustmentDetail: View {
 /// Make or edit a gradient (Procreate: 2–12 colour points). Tap the bar to
 /// add a point, drag a point to move it, tap a point to recolour it.
 struct GradientEditor: View {
+    @State private var deletion: DeletionPrompt?
     @State var gradient: SketchGradient
     var onSave: (SketchGradient) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -332,8 +337,10 @@ struct GradientEditor: View {
                             get: { Color(uiColor: gradient.stops[selected].color) },
                             set: { gradient.stops[selected].hex = UIColor($0).hexString }), supportsOpacity: false)
                         Button(role: .destructive) {
-                            gradient.stops.remove(at: selected)
-                            selected = max(0, selected - 1)
+                            deletion = DeletionPrompt("Delete colour point?", message: "This will change the gradient preview.") {
+                                gradient.stops.remove(at: selected)
+                                selected = max(0, selected - 1)
+                            }
                         } label: {
                             Label("Delete Point", systemImage: "trash")
                         }
@@ -341,6 +348,7 @@ struct GradientEditor: View {
                     }
                 }
             }
+            .confirmDeletion($deletion)
             .navigationTitle(gradient.isCustom ? "Edit Gradient" : "New Gradient")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

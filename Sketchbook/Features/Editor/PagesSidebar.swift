@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// open it, drag to reorder, tap the trash to delete (undoable). Shown on
 /// iPad (regular width); collapsed by default.
 struct PagesSidebar: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
     var onCollapse: () -> Void
 
@@ -29,6 +30,7 @@ struct PagesSidebar: View {
         }
         .frame(width: 168)
         .background(Theme.background)
+        .confirmDeletion($deletion)
         .overlay(Divider(), alignment: .trailing)
     }
 
@@ -73,7 +75,17 @@ struct PagesSidebar: View {
                                 lineWidth: isCurrent ? 3 : 1)
                 )
                 .overlay(alignment: .topTrailing) {
-                    Button { vm.deletePage(at: index) } label: {
+                    Button {
+                        let id = vm.document.pages[index].id
+                        deletion = DeletionPrompt("Delete page \(index + 1)?",
+                                                  message: vm.document.pages.count == 1
+                                                    ? "This is the only page. Its contents will be cleared."
+                                                    : "All layers on this page will be removed.") {
+                            if let target = vm.document.pages.firstIndex(where: { $0.id == id }) {
+                                vm.deletePage(at: target)
+                            }
+                        }
+                    } label: {
                         Image(systemName: "trash.circle.fill")
                             .font(.title3)
                             .symbolRenderingMode(.palette)

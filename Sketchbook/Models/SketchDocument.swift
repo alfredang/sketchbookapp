@@ -17,6 +17,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
     var createdAt: Date
     var modifiedAt: Date
     var template: TemplateKind
+    var colourProfile: RGBProfile = .sRGB
     var canvasWidth: Double
     var canvasHeight: Double
     var backgroundHex: String
@@ -100,7 +101,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
     // MARK: Codable (with migration from the old single-page format)
 
     enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, modifiedAt, template, canvasWidth, canvasHeight
+        case colourProfile, id, title, createdAt, modifiedAt, template, canvasWidth, canvasHeight
         case backgroundHex, pages, currentPageIndex, thumbnailData, isFavorite, dpi, maxLayers, tutorial
         case layers, activeLayerIndex   // legacy keys (decode only)
     }
@@ -112,6 +113,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         modifiedAt = try c.decode(Date.self, forKey: .modifiedAt)
         template = try c.decode(TemplateKind.self, forKey: .template)
+        colourProfile = try c.decodeIfPresent(RGBProfile.self, forKey: .colourProfile) ?? .sRGB
         canvasWidth = try c.decode(Double.self, forKey: .canvasWidth)
         canvasHeight = try c.decode(Double.self, forKey: .canvasHeight)
         backgroundHex = try c.decode(String.self, forKey: .backgroundHex)
@@ -141,6 +143,7 @@ struct SketchDocument: Identifiable, Codable, Equatable {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(modifiedAt, forKey: .modifiedAt)
         try c.encode(template, forKey: .template)
+        try c.encode(colourProfile, forKey: .colourProfile)
         try c.encode(canvasWidth, forKey: .canvasWidth)
         try c.encode(canvasHeight, forKey: .canvasHeight)
         try c.encode(backgroundHex, forKey: .backgroundHex)

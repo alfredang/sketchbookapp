@@ -248,6 +248,7 @@ struct SelectionOverlay: View {
 /// Floating bar for the Select tool: region shape, Invert, and — with a
 /// selection — transform mode, Flip, Rotate 45°, Duplicate, Delete, Done.
 struct SelectionBar: View {
+    @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
 
     var body: some View {
@@ -273,7 +274,11 @@ struct SelectionBar: View {
                     if !s.includesImage {
                         barButton("plus.square.on.square", "Duplicate selection") { vm.duplicateSelection() }
                     }
-                    barButton("trash", "Delete selection") { vm.deleteSelection() }
+                    barButton("trash", "Delete selection") {
+                        deletion = DeletionPrompt("Delete selection?", message: "The selected artwork will be removed.") {
+                            vm.deleteSelection()
+                        }
+                    }
                     barButton("checkmark", "Apply transform", tint: Theme.primary) { vm.commitSelection() }
                     Text(s.includesImage ? "Layer" : "\(s.indices.count) selected")
                         .font(.caption.weight(.semibold))
@@ -291,6 +296,7 @@ struct SelectionBar: View {
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().stroke(Theme.ink.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .confirmDeletion($deletion)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 8)
         .padding(.top, 10)
