@@ -146,10 +146,10 @@ struct BrushType: Identifiable, Hashable {
     /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
     /// Honour per-brush limits even if the sidebar is at maximum.
     func broadScale(_ width: CGFloat, settings: BrushSettings, canvasSize: CGSize = .zero) -> CGFloat {
-        // Plain brushes never go past PencilKit's own width: a broadened stroke
-        // is drawn by the live pipeline and swapped in on lift, which re-renders
-        // the canvas (the "jump"). PencilKit draws them start to finish.
-        guard !isStamp, !drawsDirect else { return 1 }
+        // Medium Airbrush needs the live renderer above the pen width cap.
+        // Keep its native pressure response and opacity without adding a halo.
+        // Other plain brushes stay on PencilKit's direct path at every size.
+        guard !isStamp, !drawsDirect || id == "mediumAirbrush" else { return 1 }
         let t = sizeFraction(width, settings)
         let ramp = max(0, (t - 0.65) / 0.35)
         let extra: CGFloat

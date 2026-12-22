@@ -41,6 +41,41 @@ final class BrushControlTests: XCTestCase {
         XCTAssertThrowsError(try BrushPreset.decode(Data("{}".utf8)))
     }
 
+    @MainActor
+    func testMediumAirbrushExpandsAtLargeSizesAndKeepsWidthOnLift() throws {
+        let vm = EditorViewModel(document: SketchDocument())
+        vm.shapeSnapEnabled = false
+        let brush = try XCTUnwrap(BrushType(rawValue: "mediumAirbrush"))
+        vm.brush = brush
+        vm.brushSettings = .defaults(for: brush)
+        vm.width = 30
+        XCTAssertNil(vm.livePipeline)
+        let samples = (0...5).map { i in
+            StrokeSample(location: CGPoint(x: i * 30, y: 100), time: Double(i) / 60,
+                         force: 1, maximumForce: 1, altitude: .pi / 2, azimuth: 0, isPencil: true)
+        }
+        let date = Date()
+        func measuredWidth(_ size: CGFloat) throws -> CGFloat {
+            vm.width = size
+            let pipeline = try XCTUnwrap(vm.livePipeline)
+            XCTAssertTrue(pipeline.hidesInk)
+            let live = pipeline.build(samples, 0.1, date, false)
+            let final = pipeline.build(samples, 0.1, date, true)
+            XCTAssertTrue(final.replacesLine)
+            let preview = try XCTUnwrap(live.strokes.first?.path.first)
+            let committed = try XCTUnwrap(final.strokes.first?.path.first)
+            XCTAssertEqual(preview.size.width, committed.size.width, accuracy: 0.01)
+            let tool = try XCTUnwrap(vm.currentTool as? PKInkingTool)
+            XCTAssertGreaterThan(committed.size.width, tool.width)
+            return committed.size.width
+        }
+        let large = try measuredWidth(52)
+        let maximum = try measuredWidth(60)
+        XCTAssertGreaterThan(maximum, large)
+        vm.brushSettings.sizeMax = 0.5
+        XCTAssertNil(vm.livePipeline)
+    }
+
     func testSizeRoundTripAndLimits() {
         for range in [BrushType.sizeRange, 4...120, SmudgeSettings.sizeRange] {
             XCTAssertEqual(BrushSizeScale.size(-1, in: range), range.lowerBound)
