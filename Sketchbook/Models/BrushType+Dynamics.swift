@@ -10,11 +10,9 @@ extension BrushType {
     // Watercolor brushes paint with pen ink since 1.12 (`OpaqueInk`).
     var keepsNativePoints: Bool { [.pencil, .crayon].contains(inkType) }
 
-    /// Plain brushes (no effects, no particles) draw directly with PencilKit,
-    /// like Procreate's one-engine strokes: Apple Pencil pressure and tilt
-    /// come from the ink itself, and the stroke is never replaced on lift
-    /// (1.11). Their StreamLine, taper and pressure / speed dynamics don't
-    /// apply; only effect brushes are redrawn by the app.
+    /// Plain brushes use PencilKit directly at ordinary sizes. At broad
+    /// sizes the live renderer scales their nib with pressure and skips
+    /// the extra dynamics intended for effect brushes.
     var drawsDirect: Bool { !isStamp && effects.isEmpty }
 
     static func categoryDynamics(_ c: Category) -> BrushDynamics {

@@ -464,13 +464,9 @@ final class EditorViewModel: ObservableObject {
         return c.withAlphaComponent(a * CGFloat(brushOpacity))
     }
 
-    /// Post-processing for a stroke drawn without the live path (ruler, or
-    /// a live commit that was missed). nil when the stroke is kept exactly as
-    /// PencilKit drew it: plain brushes draw directly with Apple Pencil, like
-    /// Procreate's one-engine strokes, so lifting the Pencil never changes
-    /// them (1.11). The closure returns nil when it changed nothing.
-    /// Effect brushes: Shape Snap (tool rested at the end) or StreamLine +
-    /// brush dynamics, then the brush's effects, as one undo step.
+    /// Fallback for ruler strokes or a missed live commit. Apply the same
+    /// broadening factor as the live pipeline before snap and effects.
+    /// Returning nil keeps the original PencilKit stroke.
     var strokeProcessor: (([PKStroke], Date) -> [PKStroke]?)? {
         guard toolMode == .draw || isBrushErasing, !isStampActive else { return nil }
         let solid = drawsSolidColour
@@ -520,13 +516,9 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    /// Live stroke rendering for the strokes the app draws itself: brush
-    /// effects (glow, strands, sparkle trails …) and the Shape Snap preview.
-    /// The pipeline runs on the raw touch samples every frame, so the line
-    /// you see while drawing is the line you get on lift. Plain brushes draw
-    /// directly with PencilKit (Apple Pencil pressure and tilt, nothing
-    /// replaced on lift): nil, or with Shape Snap on a pipeline that only
-    /// adds the snapped shape. nil for stamps and non-draw tools.
+    /// Render broad strokes, effects and Shape Snap from raw input for
+    /// both preview and commit. Plain strokes at ordinary sizes stay
+    /// with PencilKit unless an assist or a brush eraser needs the overlay.
     var livePipeline: LiveStrokePipeline? {
         guard toolMode == .draw || isBrushErasing, !isStampActive,
               let tool = currentTool as? PKInkingTool else { return nil }

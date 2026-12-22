@@ -128,8 +128,8 @@ struct BrushType: Identifiable, Hashable {
         if OpaqueInk.replaces(inkType) {
             // Marker / watercolor ink blends with the paint beneath when the
             // stroke finishes: paint with opaque pen ink of the same width,
-            // capped at the pen's widest. Going past the cap would route the
-            // stroke through the live pipeline, which replaces it on lift.
+            // capped at the pen's widest. The live renderer applies any
+            // extra width to stroke points after the tool is created.
             let width = min(OpaqueInk.penWidth(for: inkType, toolWidth: mapped), OpaqueInk.penCap)
             return PKInkingTool(.pen, color: ink, width: width)
         }
@@ -146,10 +146,9 @@ struct BrushType: Identifiable, Hashable {
     /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
     /// Honour per-brush limits even if the sidebar is at maximum.
     func broadScale(_ width: CGFloat, settings: BrushSettings, canvasSize: CGSize = .zero) -> CGFloat {
-        // Medium Airbrush needs the live renderer above the pen width cap.
-        // Keep its native pressure response and opacity without adding a halo.
-        // Other plain brushes stay on PencilKit's direct path at every size.
-        guard !isStamp, !drawsDirect || id == "mediumAirbrush" else { return 1 }
+        // All stroke brushes use the live renderer at broad sizes. Stamps
+        // scale their particles separately through stampDiameter.
+        guard !isStamp else { return 1 }
         let t = sizeFraction(width, settings)
         let ramp = max(0, (t - 0.65) / 0.35)
         let extra: CGFloat

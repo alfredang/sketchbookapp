@@ -42,14 +42,9 @@ final class BrushControlTests: XCTestCase {
     }
 
     @MainActor
-    func testMediumAirbrushExpandsAtLargeSizesAndKeepsWidthOnLift() throws {
+    func testPlainBrushesExpandAtLargeSizesAndKeepWidthOnLift() throws {
         let vm = EditorViewModel(document: SketchDocument())
         vm.shapeSnapEnabled = false
-        let brush = try XCTUnwrap(BrushType(rawValue: "mediumAirbrush"))
-        vm.brush = brush
-        vm.brushSettings = .defaults(for: brush)
-        vm.width = 30
-        XCTAssertNil(vm.livePipeline)
         let samples = (0...5).map { i in
             StrokeSample(location: CGPoint(x: i * 30, y: 100), time: Double(i) / 60,
                          force: 1, maximumForce: 1, altitude: .pi / 2, azimuth: 0, isPencil: true)
@@ -57,7 +52,7 @@ final class BrushControlTests: XCTestCase {
         let date = Date()
         func measuredWidth(_ size: CGFloat) throws -> CGFloat {
             vm.width = size
-            let pipeline = try XCTUnwrap(vm.livePipeline)
+            let pipeline = try XCTUnwrap(vm.livePipeline, vm.brush.id)
             XCTAssertTrue(pipeline.hidesInk)
             let live = pipeline.build(samples, 0.1, date, false)
             let final = pipeline.build(samples, 0.1, date, true)
@@ -66,14 +61,38 @@ final class BrushControlTests: XCTestCase {
             let committed = try XCTUnwrap(final.strokes.first?.path.first)
             XCTAssertEqual(preview.size.width, committed.size.width, accuracy: 0.01)
             let tool = try XCTUnwrap(vm.currentTool as? PKInkingTool)
-            XCTAssertGreaterThan(committed.size.width, tool.width)
+            let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
+            XCTAssertGreaterThan(committed.size.width, base, vm.brush.id)
             return committed.size.width
         }
-        let large = try measuredWidth(52)
-        let maximum = try measuredWidth(60)
-        XCTAssertGreaterThan(maximum, large)
-        vm.brushSettings.sizeMax = 0.5
-        XCTAssertNil(vm.livePipeline)
+        for brush in BrushType.allCases where brush.drawsDirect {
+            vm.brush = brush
+            vm.brushSettings = .defaults(for: brush)
+            vm.width = 30
+            XCTAssertNil(vm.livePipeline, brush.id)
+            let large = try measuredWidth(52)
+            let maximum = try measuredWidth(60)
+            XCTAssertGreaterThan(maximum, large, brush.id)
+            vm.brushSettings.sizeMax = 0.5
+            XCTAssertNil(vm.livePipeline, brush.id)
+        }
+    }
+
+    func testBroadScaleAcrossBothLibraries() {
+        for brush in BrushType.allCases {
+            let settings = BrushSettings.defaults(for: brush)
+            let scale = (1...60).map { brush.broadScale(CGFloat($0), settings: settings) }
+            XCTAssertEqual(scale[29], 1, brush.id)
+            XCTAssertEqual(scale, scale.sorted(), brush.id)
+            if brush.isStamp {
+                XCTAssertEqual(scale[59], 1, brush.id)
+                XCTAssertGreaterThan(brush.stampDiameter(60, settings: settings),
+                                     brush.stampDiameter(52, settings: settings), brush.id)
+            } else {
+                XCTAssertGreaterThan(scale[51], 1, brush.id)
+                XCTAssertGreaterThan(scale[59], scale[51], brush.id)
+            }
+        }
     }
 
     func testSizeRoundTripAndLimits() {
