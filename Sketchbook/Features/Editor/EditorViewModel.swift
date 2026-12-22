@@ -19,7 +19,22 @@ enum ToolMode: String, CaseIterable, Identifiable {
 
 @MainActor
 final class EditorViewModel: ObservableObject {
-    @Published var document: SketchDocument
+    @Published var document: SketchDocument {
+        didSet { scheduleRecovery() }
+    }
+
+    // Capture the completed edit, not intermediate changes such as removing
+    // an old page before setting the new active index.
+    private var recoveryTask: Task<Void, Never>?
+    private var saving = false
+    private func scheduleRecovery() {
+        guard !saving, store != nil, recoveryTask == nil else { return }
+        recoveryTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            self.recoveryTask = nil
+            self.store?.checkpoint(self.document)
+        }
+    }
     /// Default brush size (nominal slider value, 1...60).
     static let defaultBrushSize: CGFloat = 20
 
@@ -223,8 +238,7 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Autosave (debounced)
 
-    /// Persist a few seconds after the last change so force-quitting or a
-    /// crash never loses more than a moment of work.
+    /// The normal save waits for a pause. Local recovery runs independently.
     private var autosaveTask: Task<Void, Never>?
 
     func scheduleAutosave() {
@@ -1347,12 +1361,24 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Persistence
 
-    func save() {
-        document.thumbnailData = LayerCompositor.thumbnail(document).pngData()
-        guard let store else { return }
-        let saved = store.save(document)
+    @discardableResult
+    func save() -> Bool {
+        guard let store else { return false }
+        autosaveTask?.cancel()
+        autosaveTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        saving = true
+        defer { saving = false }
+        var copy = document
+        copy.thumbnailData = LayerCompositor.thumbnail(copy).pngData()
+        guard let saved = store.saveChecked(copy) else {
+            showToast(store.saveWarning ?? "Could not save this sketch.")
+            return false
+        }
         document = saved
         lastSavedAt = saved.modifiedAt
+        return true
     }
 
     /// Flattened export used by AR / share (excludes tracing references).

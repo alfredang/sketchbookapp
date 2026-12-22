@@ -207,6 +207,9 @@ struct EditorView: View {
             }
         }
         .onDisappear { vm.save(); orientation.unlock(); CastSession.shared.detach(vm) }
+        .onChange(of: store.saveWarning) { _, warning in
+            if let warning { vm.showToast(warning) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background || phase == .inactive { vm.save() }
         }
@@ -478,8 +481,7 @@ struct EditorView: View {
         Button {
             vm.commitPendingShape()   // don't drop a shape mid-adjustment
             vm.commitSelection()      // …or a selection mid-transform
-            vm.save()
-            dismiss()
+            if vm.save() { dismiss() }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")

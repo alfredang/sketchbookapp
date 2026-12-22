@@ -109,6 +109,13 @@ These changes need an iOS build and device checks.
 - [ ] (#93) Add letter and line spacing, then try positive and negative curves on a single-line title. Move, rotate, reopen and edit the text. Check accented characters, emoji and right-to-left text.
 - [ ] (#94) Check the eight external keyboard shortcuts listed under Customise tools, including undo and redo while editing a text field.
 
+## Phase 4 — Automatic recovery only
+
+- [ ] (#101) In a disposable sketch, save a baseline, then add strokes on several layers without pausing for three seconds. After at least one local checkpoint, terminate the process from Xcode while drawing. Relaunch and check the Gallery notice, the unchanged original, and a separate “(Recovered)” copy with the latest checkpointed pages and layers. Relaunch again and check there is no duplicate.
+- [ ] Verify that a normal save and a deliberate deletion leave no pending recovery for that session. Test a failed save and a subsequent retry with storage available. Check that corrupt recovery files do not block opening other sketches.
+
+The local writer waits 350 ms before starting a batch. A crash can lose edits made since the last completed write, including strokes still in progress. The usual autosave and background save remain enabled.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at 1%, 50% and 100% (approximately the original sizes 1, 30 and 60) with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

@@ -22,6 +22,21 @@ struct GalleryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                if let warning = store.saveWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline).padding()
+                }
+                if let notice = store.recoveryNotice {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "arrow.clockwise.icloud")
+                        Text(notice).frame(maxWidth: .infinity, alignment: .leading)
+                        Button { store.recoveryNotice = nil } label: { Image(systemName: "xmark.circle.fill") }
+                            .accessibilityLabel("Dismiss recovery notice")
+                    }
+                    .font(.subheadline)
+                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal)
+                }
                 if store.documents.isEmpty {
                     emptyState
                 } else {

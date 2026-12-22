@@ -9,6 +9,26 @@ final class DocumentStore: ObservableObject {
     @Published private(set) var documents: [SketchDocument] = []
     @Published private(set) var usingICloud: Bool = false
 
+    @Published var recoveryNotice: String?
+    @Published private(set) var saveWarning: String?
+    private var warnedSketchID: UUID?
+
+    private func warn(_ message: String, for id: UUID) {
+        warnedSketchID = id
+        saveWarning = message
+    }
+    private let recovery = SketchRecovery()
+    private var checkedRecovery = false
+
+    func checkpoint(_ doc: SketchDocument) {
+        let id = doc.id
+        recovery.schedule(doc) { [weak self] in
+            Task { @MainActor in
+                self?.warn("Automatic recovery could not save a local copy. Check the available storage.", for: id)
+            }
+        }
+    }
+
     private let ubiquityContainerID = "iCloud.com.tertiaryinfotech.sketchbookapp"
     private let fileExtension = "sketch"
     private var metadataQuery: NSMetadataQuery?
@@ -56,6 +76,19 @@ final class DocumentStore: ObservableObject {
                 loaded.append(doc)
             }
         }
+        if !checkedRecovery {
+            checkedRecovery = true
+            let report = recovery.restore(into: dir, originals: loaded)
+            loaded.append(contentsOf: report.copies)
+            var notices: [String] = []
+            if !report.copies.isEmpty {
+                notices.append("Restored \(report.copies.count) sketch\(report.copies.count == 1 ? "" : "es") after an interruption. Look for “(Recovered)” in the Gallery. Your originals are unchanged.")
+            }
+            if report.failures > 0 {
+                notices.append("Some recovery files could not be processed. They are kept for another attempt at launch.")
+            }
+            if !notices.isEmpty { recoveryNotice = notices.joined(separator: " ") }
+        }
         loaded.sort { $0.modifiedAt > $1.modifiedAt }
         // Screenshot-only sample seeding (gated by SKETCH_SEED env; no-op in production).
         if loaded.isEmpty && SampleArt.seedRequested {
@@ -75,12 +108,31 @@ final class DocumentStore: ObservableObject {
 
     @discardableResult
     func save(_ document: SketchDocument) -> SketchDocument {
+        saveChecked(document) ?? document
+    }
+
+    /// Only publish a new modification date after the sketch is on disk.
+    func saveChecked(_ document: SketchDocument) -> SketchDocument? {
         var doc = document
         doc.modifiedAt = Date()
         let url = documentsDirectory().appendingPathComponent(doc.fileName)
-        if let data = try? JSONEncoder().encode(doc) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            try JSONEncoder().encode(doc).write(to: url, options: .atomic)
+        } catch {
+            do {
+                try recovery.checkpointNow(document)
+                warn("Sketch save failed. A recovery copy is stored on this device. Check storage and try saving again.", for: doc.id)
+            } catch {
+                warn("Sketch save and local recovery both failed. Keep the sketch open and free up storage before retrying.", for: doc.id)
+            }
+            return nil
         }
+        if warnedSketchID == doc.id {
+            warnedSketchID = nil
+            saveWarning = nil
+        }
+        do { try recovery.discard(doc.id) }
+        catch { recoveryNotice = "The sketch was saved, but its local recovery file could not be cleared." }
         if let idx = documents.firstIndex(where: { $0.id == doc.id }) {
             documents[idx] = doc
         } else {
@@ -101,7 +153,13 @@ final class DocumentStore: ObservableObject {
 
     func delete(_ document: SketchDocument) {
         let url = documentsDirectory().appendingPathComponent(document.fileName)
-        try? FileManager.default.removeItem(at: url)
+        do {
+            try recovery.discard(document.id)
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            recoveryNotice = "The sketch could not be deleted. Please try again."
+            return
+        }
         documents.removeAll { $0.id == document.id }
     }
 
