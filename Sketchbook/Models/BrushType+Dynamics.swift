@@ -52,6 +52,8 @@ extension BrushType {
     /// Brushes that differ from their category's defaults. Keyed by the
     /// persisted brush id.
     static let dynamicsOverrides: [String: BrushDynamics] = [
+        "naturalCloud": BrushDynamics(sizeRange: 1...60, pressureSize: 0.4, pressureOpacity: 0.85,
+                                      taper: 0, streamline: 0.18),
         // ── Inking: six distinct pens ────────────────────────────────────
         // Studio Pen: classic ink line, pressure swells, elegant tapers.
         "pen": BrushDynamics(sizeRange: 1...14, pressureSize: 0.7, taper: 0.45, streamline: 0.5),

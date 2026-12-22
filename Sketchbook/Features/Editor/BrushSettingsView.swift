@@ -76,6 +76,12 @@ struct BrushSettingsView: View {
 
     @ViewBuilder
     private var strokeControls: some View {
+        if case let .naturalCloud(density, softness)? = brush.effects.first {
+            Section("Cloud texture") {
+                sliderRow("Density", value: optional(\.cloudDensity, CGFloat(density)), range: 0...1)
+                sliderRow("Softness", value: optional(\.cloudSoftness, CGFloat(softness)), range: 0...1)
+            }
+        }
         Section("Stroke") {
             if brush.opacity < 1 {
                 Toggle("Full ink opacity", isOn: Binding(

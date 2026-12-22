@@ -116,6 +116,10 @@ These changes need an iOS build and device checks.
 
 The local writer waits 350 ms before starting a batch. A crash can lose edits made since the last completed write, including strokes still in progress. The usual autosave and background save remain enabled.
 
+## Natural Cloud
+
+- [ ] (#105) In Brushes → Classic → Elements, select Natural Cloud. With Solid Colour off, paint overlapping light and firm strokes, then change Density and Softness in Brush Settings. Check for gradual buildup, irregular edges and consistent texture on lift. Verify undo, erasing and reopening the sketch.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at 1%, 50% and 100% (approximately the original sizes 1, 30 and 60) with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

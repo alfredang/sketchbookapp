@@ -6,6 +6,7 @@ import UIKit
 /// stroke into several real `PKStroke`s (halo, bristle strands, particles …),
 /// so the result stays vector ink — undo, lasso and the eraser all still work.
 enum StrokeEffect {
+    case naturalCloud(density: Double, softness: Double)
     /// User-selected grain and second tip, evaluated once per original path.
     case texture(BrushSettings)
     /// Soft translucent halo under the line; `core` adds a hot white centre.
@@ -32,7 +33,7 @@ extension StrokeEffect {
     /// The effect replaces the drawn line rather than adding to it.
     var replacesLine: Bool {
         switch self {
-        case .strands, .dashed, .rainbow, .jagged, .texture: return true
+        case .naturalCloud, .strands, .dashed, .rainbow, .jagged, .texture: return true
         case .glow, .sketchy, .outline, .shadow, .sprinkle: return false
         }
     }
@@ -61,6 +62,9 @@ enum StrokeEffects {
         }
         let inked = effects.reduce(strokes) { current, effect in
             if case .sprinkle = effect { return current }
+            if case let .naturalCloud(density, softness) = effect {
+                return current.flatMap { NaturalCloud.render($0, density: density, softness: softness) }
+            }
             return current.flatMap { apply(effect, to: $0) }
         }
         return inked + particles
@@ -162,7 +166,7 @@ enum StrokeEffects {
             if let last = pts.last { moved.append(last) }
             return [rebuild(stroke, moved, color: color, ink: stroke.ink.inkType, widthScale: 1)]
 
-        case .sprinkle, .texture:
+        case .sprinkle, .texture, .naturalCloud:
             return [stroke]   // handled once in apply(_:to:)
         }
     }

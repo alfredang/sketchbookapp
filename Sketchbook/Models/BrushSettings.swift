@@ -41,6 +41,8 @@ struct BrushSettings: Codable, Equatable {
     // Optional for backward compatibility with existing saved brushes.
     enum Grain: String, Codable, CaseIterable { case fine, coarse }
     enum Tip: String, Codable, CaseIterable { case pen, pencil, crayon, marker, watercolor }
+    var cloudDensity: Double?
+    var cloudSoftness: Double?
     var grain: Grain?
     var grainAmount: Double?
     var secondTip: Tip?
@@ -50,8 +52,12 @@ struct BrushSettings: Codable, Equatable {
     var hasTexture: Bool { (grain != nil && (grainAmount ?? 0.5) > 0) || secondTip != nil }
 
     func effects(for brush: BrushType) -> [StrokeEffect] {
-        guard hasTexture, !brush.isStamp else { return brush.effects }
-        return brush.effects + [.texture(self)]
+        var effects = brush.effects
+        if case let .naturalCloud(density, softness)? = effects.first {
+            effects[0] = .naturalCloud(density: cloudDensity ?? density, softness: cloudSoftness ?? softness)
+        }
+        if hasTexture && !brush.isStamp { effects.append(.texture(self)) }
+        return effects
     }
 
     /// Built-in defaults for a brush, from its dynamics: StreamLine and taper

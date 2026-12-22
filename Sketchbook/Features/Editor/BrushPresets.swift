@@ -33,7 +33,8 @@ struct BrushPreset: Codable, Identifiable {
               let item = try? JSONDecoder().decode(Self.self, from: data),
               item.version == 1, let brush = BrushType(rawValue: item.brushID) else { throw Problem.invalid }
         let s = item.settings
-        let unit = [s.sizeMin, s.sizeMax, s.smoothing, s.taper, s.jitter, s.pressureSize ?? 0, s.pressureOpacity ?? 0]
+        let unit = [s.sizeMin, s.sizeMax, s.smoothing, s.taper, s.jitter, s.pressureSize ?? 0, s.pressureOpacity ?? 0,
+                    s.cloudDensity ?? 0, s.cloudSoftness ?? 0]
         guard unit.allSatisfy({ (0...1).contains($0) }), (0.05...1).contains(s.opacity),
               (0.3...3).contains(s.spacing), (0...3).contains(s.scatter),
               (-1...1).contains(s.speedSize ?? 0), (0...1).contains(s.grainAmount ?? 0.5),

@@ -466,6 +466,8 @@ extension BrushType {
         BrushType("embers", "Embers", .elements, "flame", ink: .marker, width: 20,
                   stamp: StampStyle(shapes: [.dot, .sparkle], weights: [0.8, 0.2], spacing: 0.8, scatter: 2.4,
                                     perBurst: 1...3, size: 0.2...0.8, alpha: 0.5...1, hueJitter: 0.05, whiteMix: 0.3)),
+        BrushType("naturalCloud", "Natural Cloud", .elements, "cloud.fog.fill", ink: .pen, width: 34,
+                  effects: [.naturalCloud(density: NaturalCloud.density, softness: NaturalCloud.softness)]),
         BrushType("clouds", "Clouds", .elements, "cloud.fill", ink: .marker, width: 30,
                   stamp: .cloudBank),
         BrushType("bubbles", "Bubbles", .elements, "bubbles.and.sparkles", ink: .marker, width: 22,
