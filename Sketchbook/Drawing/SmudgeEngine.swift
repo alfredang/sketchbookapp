@@ -10,6 +10,10 @@ struct SmudgeSettings: Equatable {
     var strength: Double = 0.7
     /// Where the soft edge begins (0 = soft all the way to the centre).
     var hardness: Double = 0.2
+    var useBrushTip = false
+    var wetPaint = false
+    var dilution = 0.4
+    var paintPickup = 0.5
 
     static let sizeRange: ClosedRange<CGFloat> = 4...150
     static let strengthRange: ClosedRange<Double> = 0.05...1
@@ -21,12 +25,21 @@ struct SmudgeSettings: Equatable {
         let d = UserDefaults.standard
         if let v = d.object(forKey: sizeKey) as? Double { s.size = min(max(CGFloat(v), sizeRange.lowerBound), sizeRange.upperBound) }
         if let v = d.object(forKey: strengthKey) as? Double { s.strength = min(max(v, strengthRange.lowerBound), strengthRange.upperBound) }
+        s.useBrushTip = d.bool(forKey: "smudgeBrushTip")
+        s.wetPaint = d.bool(forKey: "smudgeWetPaint")
+        if let v = d.object(forKey: "smudgeDilution") as? Double { s.dilution = min(max(v, 0), 1) }
+        if let v = d.object(forKey: "smudgePickup") as? Double { s.paintPickup = min(max(v, 0), 1) }
         return s
     }
 
     func save() {
         UserDefaults.standard.set(Double(size), forKey: Self.sizeKey)
         UserDefaults.standard.set(strength, forKey: Self.strengthKey)
+        let d = UserDefaults.standard
+        d.set(useBrushTip, forKey: "smudgeBrushTip")
+        d.set(wetPaint, forKey: "smudgeWetPaint")
+        d.set(dilution, forKey: "smudgeDilution")
+        d.set(paintPickup, forKey: "smudgePickup")
     }
 }
 
@@ -68,15 +81,30 @@ final class SmudgeSession {
     private let spacingFraction: Double
     /// Share of the carried paint replaced by the canvas at each dab.
     private let pickup: Float
+    private let pigment: [Float]?
+    private let dilution: Float
+    private let wetStrength: Double
+    private let profile: RGBProfile
     private var last: CGPoint?
     private var lastPressure: CGFloat = 1
     private var sinceDab: CGFloat = 0
 
     /// `image` is the layer at canvas size (or `scale`× it).
-    init?(image: CGImage, canvasSize: CGSize, layerID: UUID, settings: SmudgeSettings, alphaLocked: Bool) {
+    init?(image: CGImage, canvasSize: CGSize, layerID: UUID, settings: SmudgeSettings, alphaLocked: Bool,
+          profile: RGBProfile = .sRGB, tip: CGImage? = nil, paint: UIColor? = nil) {
+        self.profile = profile
+        let space = profile.space
+        if settings.wetPaint, let paint {
+            let rgba = profile.components(of: paint)
+            let alpha = Float(rgba[3]) * 255
+            pigment = [Float(rgba[0]) * alpha, Float(rgba[1]) * alpha, Float(rgba[2]) * alpha, alpha]
+        } else {
+            pigment = nil
+        }
+        dilution = Float(min(max(settings.dilution, 0), 1))
+        wetStrength = pigment == nil ? 1 : settings.strength
         let w = image.width, h = image.height
         guard w > 0, h > 0, canvasSize.width > 0,
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -107,7 +135,7 @@ final class SmudgeSession {
         self.spacingFraction = Double(spacing / diameter)
         // Strength = how much of the carried paint survives one diameter of
         // travel; spread over the dabs in that diameter.
-        let survive = pow(min(settings.strength, 0.995), 1.2)
+        let survive = pigment == nil ? pow(min(settings.strength, 0.995), 1.2) : 1 - min(max(settings.paintPickup, 0), 1)
         self.pickup = Float(1 - pow(survive, spacingFraction))
 
         func buffer() -> UnsafeMutablePointer<Float> {
@@ -117,6 +145,7 @@ final class SmudgeSession {
         }
         mask = buffer(); carried = buffer(); patch = buffer(); work = buffer(); out = buffer()
 
+        let texture = tip.flatMap { Self.tipAlpha($0, side: side) }
         // Soft round tip: 1 inside `hardness`, smoothstep down to 0 at the rim.
         let r = Double(diameter) / 2, c = Double(side) / 2
         let hard = min(max(settings.hardness, 0), 0.95)
@@ -128,10 +157,25 @@ final class SmudgeSession {
                     let t = max(0, (d - hard) / (1 - hard))
                     m = 1 - t * t * (3 - 2 * t)
                 }
+                if let texture { m *= texture[j * side + i] }
                 let k = (j * side + i) * 4
                 for ch in 0..<4 { mask[k + ch] = Float(m) }
             }
         }
+    }
+
+    /// Resample once per stroke, outside the per-dab loop.
+    private static func tipAlpha(_ image: CGImage, side: Int) -> [Double]? {
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+              let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let samples = withExtendedLifetime(ctx) {
+            (0..<(side * side)).map { bytes[$0 * 4 + 3] }
+        }
+        guard let peak = samples.max(), peak > 0 else { return nil }
+        return samples.map { Double($0) / Double(peak) }
     }
 
     deinit {
@@ -147,7 +191,15 @@ final class SmudgeSession {
         lastPressure = pressure
         sinceDab = 0
         readPatch(origin: origin(p))
-        carried.update(from: patch, count: count)
+        if let pigment {
+            // Interpolate premultiplied channels, including alpha, so transparent
+            // pixels cannot contribute black fringes.
+            for i in 0..<count {
+                carried[i] = patch[i] * dilution + pigment[i % 4] * (1 - dilution)
+            }
+        } else {
+            carried.update(from: patch, count: count)
+        }
     }
 
     /// Drag to `point`: dabs every `spacing` along the segment.
@@ -185,7 +237,10 @@ final class SmudgeSession {
 
     /// Canvas pixels under the patch → `patch` (off-canvas = transparent).
     private func readPatch(origin o: (x: Int, y: Int)) {
-        vDSP_vclr(patch, 1, vDSP_Length(count))
+        // Interior dabs overwrite every channel. Only edge dabs need zero padding.
+        if o.x < 0 || o.y < 0 || o.x + side > pixelWidth || o.y + side > pixelHeight {
+            vDSP_vclr(patch, 1, vDSP_Length(count))
+        }
         guard let c = clipped(o) else { return }
         let len = vDSP_Length((c.x1 - c.x0) * 4)
         for y in c.y0..<c.y1 {
@@ -203,7 +258,7 @@ final class SmudgeSession {
             // Coverage over one diameter of travel follows pressure; spread
             // over the dabs in that diameter so spacing doesn't change it.
             let p = Double(min(max(pressure, 0), 1))
-            let coverage = 0.18 + 0.8 * pow(p, 1.3)
+            let coverage = (0.18 + 0.8 * pow(p, 1.3)) * wetStrength
             var amount = Float(1 - pow(1 - coverage, spacingFraction))
             // out = patch + (carried − patch) · mask · amount
             vDSP_vsub(patch, 1, carried, 1, work, 1, n)
@@ -275,15 +330,14 @@ final class SmudgeSession {
                 (dst + row * w * 4).update(from: pixels + (y + row) * bytesPerRow + x * 4, count: w * 4)
             }
         }
-        return Self.image(data: data, width: w, height: h)
+        return Self.image(data: data, width: w, height: h, space: profile.space)
     }
 
     /// The whole bitmap as it stands.
     func makeImage() -> CGImage? { context.makeImage() }
 
-    private static func image(data: Data, width: Int, height: Int) -> CGImage? {
-        guard let provider = CGDataProvider(data: data as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    private static func image(data: Data, width: Int, height: Int, space: CGColorSpace) -> CGImage? {
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: width * 4, space: space,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue

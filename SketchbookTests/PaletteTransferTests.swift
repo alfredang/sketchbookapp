@@ -3,6 +3,40 @@ import UIKit
 @testable import Sketchbook
 
 final class PaletteTransferTests: XCTestCase {
+    // James Julier, Mountain Cabin, published sRGB codes in tutorial order.
+    func testMountainCabinPalettePixelsAndLayout() throws {
+        let codes = """
+        53a09e abe1d1 005a6b 00667b 008793 00566c 006a7f 003341 00424d
+        001f2a 00332e 00473e 001a1a 002b24 135d4e 000000 00442b 005038 056446
+        050d0e 092420 0c2d2b 255856 ffe44e ff3e00 c18f3a 225100 4a6310 2e661e
+        """.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
+        let profile = RGBProfile.sRGB
+        let size = CGSize(width: 8, height: 8)
+        let point = CGPoint(x: 4, y: 4)
+        let base = LayerCompositor.composite(SketchDocument(size: size))
+        var palette = ColorPalette(name: "Mountain Cabin", colors: [])
+        for code in codes {
+            let paint = try XCTUnwrap(profile.input(code))
+            let patch = try XCTUnwrap(FloodFill.fill(in: base, at: point, with: paint))
+            let sampler = try XCTUnwrap(ColorSampler(image: patch, canvasSize: size))
+            let pixel = try XCTUnwrap(sampler.color(at: point))
+            XCTAssertEqual(profile.hex(pixel), "#" + code.uppercased())
+            palette.append(profile.hex(pixel), profile: profile)
+        }
+        palette.positions = Array(0..<9) + Array(10..<30)
+        let file = try PaletteTransfer.export(palette)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let imported = try PaletteTransfer.read(file)
+        XCTAssertEqual(imported.colors, palette.colors)
+        let slots = imported.slots(keepingGaps: true)
+        XCTAssertEqual(slots.count, 30)
+        guard slots.count == 30 else { return }
+        XCTAssertNil(slots[9])
+        XCTAssertEqual(slots[10], 9)
+        XCTAssertEqual(slots[20], 19)
+        XCTAssertEqual(imported.slots(keepingGaps: false).count, 29)
+    }
+
     func testTypedTealThroughFillAndEyedropper() throws {
         let size = CGSize(width: 8, height: 8)
         let point = CGPoint(x: 4, y: 4)

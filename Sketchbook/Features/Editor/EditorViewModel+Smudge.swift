@@ -15,6 +15,21 @@ extension EditorViewModel {
                            finish: { [weak self] in self?.smudgeHidesActive = false })
     }
 
+    /// Render the selected brush across a small square. Only the resulting
+    /// alpha is used, so the tip never adds a colour of its own.
+    private func smudgeTip() -> CGImage? {
+        guard smudgeSettings.useBrushTip else { return nil }
+        var path: [CGPoint] = []
+        for row in 0..<5 {
+            for column in 0...16 {
+                let x = (row.isMultiple(of: 2) ? column : 16 - column) * 4
+                path.append(CGPoint(x: x, y: 6 + row * 13))
+            }
+        }
+        return BrushPreviewRenderer.image(for: brush, color: .black, size: CGSize(width: 64, height: 64),
+                                          settings: brushSettings, pointWidth: 15, path: path).cgImage
+    }
+
     /// Touch down: bake the active layer into a smudge session.
     func beginSmudge() -> SmudgeSession? {
         guard document.layers.indices.contains(activeIndex) else { return nil }
@@ -31,7 +46,9 @@ extension EditorViewModel {
         guard let image,
               let session = SmudgeSession(image: image, canvasSize: size, layerID: layer.id,
                                           settings: smudgeSettings,
-                                          alphaLocked: layer.isAlphaLocked == true) else { return nil }
+                                          alphaLocked: layer.isAlphaLocked == true,
+                                          profile: document.colourProfile, tip: smudgeTip(),
+                                          paint: UIColor(color)) else { return nil }
         smudgeHidesActive = true
         return session
     }

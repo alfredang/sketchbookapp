@@ -382,16 +382,31 @@ final class EditorViewModel: ObservableObject {
 
     /// Pen tool size for the solid diameter (the pen renders about 2·size − 4).
     var solidPenWidth: CGFloat {
-        min(max((brush.solidDiameter(width, settings: brushSettings) + 4) / 2,
+        solidWidth(for: brush, settings: brushSettings)
+    }
+
+    private func solidWidth(for brush: BrushType, settings: BrushSettings) -> CGFloat {
+        min(max((brush.solidDiameter(width, settings: settings) + 4) / 2,
                 PKInkingTool.InkType.pen.validWidthRange.lowerBound), OpaqueInk.penCap)
     }
 
     var brushDiameter: CGFloat {
-        if drawsSolidColour { return max(1, 2 * solidPenWidth - 4) }
-        if activeBrush.isStamp { return activeBrush.stampDiameter(activeBrushSize, settings: activeBrushSettings) }
-        guard let tool = currentTool as? PKInkingTool else { return eraseWidth }
+        if toolMode == .erase && !isBrushErasing { return eraseWidth }
+        return previewDiameter(for: activeBrush, settings: activeBrushSettings)
+    }
+
+    func previewDiameter(for brush: BrushType, settings: BrushSettings) -> CGFloat {
+        if toolMode == .draw && settings.solidColourEnabled {
+            return max(1, 2 * solidWidth(for: brush, settings: settings) - 4)
+        }
+        let size = activeBrushSize
+        if brush.isStamp {
+            let diameter = brush.stampDiameter(size, settings: settings)
+            return diameter * brush.canvasBoost(size, settings: settings, size: document.canvasSize)
+        }
+        let tool = brush.tool(color: activeInkColor, width: size, settings: settings)
         let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
-        return base * activeBrush.broadScale(activeBrushSize, settings: activeBrushSettings)
+        return base * brush.broadScale(size, settings: settings, canvasSize: document.canvasSize)
     }
 
     var currentTool: PKTool {
@@ -433,12 +448,12 @@ final class EditorViewModel: ObservableObject {
         guard toolMode == .draw || isBrushErasing, !isStampActive else { return nil }
         let solid = drawsSolidColour
         let brush = activeBrush
-        let effects = solid ? [] : brush.effects
         let settings = activeBrushSettings
+        let effects = solid ? [] : settings.effects(for: brush)
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
-        let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings)
-        if (solid || brush.drawsDirect) && !snapOn && factor == 1 { return nil }
+        let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
+        if effects.isEmpty && !snapOn && factor == 1 { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
             var snapped: ShapeRecognizer.Kind?
@@ -488,14 +503,14 @@ final class EditorViewModel: ObservableObject {
               let tool = currentTool as? PKInkingTool else { return nil }
         let solid = drawsSolidColour
         let brush = activeBrush
-        let effects = solid ? [] : brush.effects
         let settings = activeBrushSettings
+        let effects = solid ? [] : settings.effects(for: brush)
         let dynamics = settings.dynamics(for: brush)
         let snapOn = shapeSnapEnabled
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
-        let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings)
-        let direct = (solid || brush.drawsDirect) && factor == 1
+        let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
+        let direct = effects.isEmpty && factor == 1
         let replacing = effects.contains(where: \.replacesLine)
         // A brush eraser always needs the overlay: its preview reveals what
         // lies beneath the stroke (PencilKit's own ink is hidden).
@@ -529,7 +544,7 @@ final class EditorViewModel: ObservableObject {
                     let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
                 }
-                if factor > 1 && (brush.drawsDirect || native) {
+                if (factor > 1 || settings.hasTexture) && !solid && (brush.drawsDirect || native) {
                     let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
                 }

@@ -105,6 +105,15 @@ struct BrushType: Identifiable, Hashable {
         return 1 + 159 * t * t
     }
 
+    // Keep the familiar 1–60 slider. Only its upper quarter grows with the canvas.
+    // Stamps already scale with fit zoom. Limit extra coverage to protect preview memory.
+    func canvasBoost(_ width: CGFloat, settings: BrushSettings, size: CGSize) -> CGFloat {
+        let ratio = min(size.width, size.height) / 1536
+        let limit: CGFloat = isStamp ? 1.5 : 3
+        let ramp = max(0, (sizeFraction(width, settings) - 0.75) * 4)
+        return 1 + (min(limit, max(1, ratio)) - 1) * ramp * ramp
+    }
+
     func stampDiameter(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
         let t = sizeFraction(width, settings)
         let range = BrushType.sizeRange
@@ -136,7 +145,7 @@ struct BrushType: Identifiable, Hashable {
 
     /// At the broad end, use the live stroke renderer beyond PencilKit's tool cap.
     /// Honour per-brush limits even if the sidebar is at maximum.
-    func broadScale(_ width: CGFloat, settings: BrushSettings) -> CGFloat {
+    func broadScale(_ width: CGFloat, settings: BrushSettings, canvasSize: CGSize = .zero) -> CGFloat {
         // Plain brushes never go past PencilKit's own width: a broadened stroke
         // is drawn by the live pipeline and swapped in on lift, which re-renders
         // the canvas (the "jump"). PencilKit draws them start to finish.
@@ -149,7 +158,7 @@ struct BrushType: Identifiable, Hashable {
         case .sketching, .charcoals, .painting: extra = 3
         default: extra = 1
         }
-        let scale = (1 + extra * ramp * ramp) * upperSizeBoost(t)
+        let scale = (1 + extra * ramp * ramp) * upperSizeBoost(t) * canvasBoost(width, settings: settings, size: canvasSize)
         // No sub-percent scaling: factor 1 lets PencilKit draw the stroke itself.
         return scale < 1.01 ? 1 : scale
     }
@@ -458,8 +467,7 @@ extension BrushType {
                   stamp: StampStyle(shapes: [.dot, .sparkle], weights: [0.8, 0.2], spacing: 0.8, scatter: 2.4,
                                     perBurst: 1...3, size: 0.2...0.8, alpha: 0.5...1, hueJitter: 0.05, whiteMix: 0.3)),
         BrushType("clouds", "Clouds", .elements, "cloud.fill", ink: .marker, width: 30,
-                  stamp: StampStyle(shapes: [.dot], spacing: 0.5, scatter: 0.9, perBurst: 2...3,
-                                    size: 0.8...1.8, alpha: 0.15...0.35, rotationJitter: 0, whiteMix: 0.4)),
+                  stamp: .cloudBank),
         BrushType("bubbles", "Bubbles", .elements, "bubbles.and.sparkles", ink: .marker, width: 22,
                   stamp: StampStyle(shapes: [.ring], spacing: 1.1, scatter: 2.0, perBurst: 1...2,
                                     size: 0.4...1.3, alpha: 0.5...0.9)),

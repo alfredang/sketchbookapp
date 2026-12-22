@@ -31,6 +31,44 @@ struct BrushPickerContent: View {
     @State private var studio = false
     @State private var studioSet = StudioBrushSet.all[0]
     @State private var settingsFor: BrushType?
+    private enum Shortcut: String { case favourites = "Favourites", recent = "Recent" }
+    @State private var shortcut: Shortcut?
+    @AppStorage("brushFavourites") private var favourites = ""
+    @AppStorage("recentBrushes") private var recent = ""
+
+    private func ids(_ value: String) -> [String] {
+        value.split(separator: ",").map(String.init)
+    }
+
+    private func remember(_ id: String) {
+        recent = ([id] + ids(recent).filter { $0 != id }).prefix(12).joined(separator: ",")
+    }
+
+    private func favouriteButton(_ id: String) -> some View {
+        let saved = ids(favourites).contains(id)
+        return Button {
+            var list = ids(favourites)
+            if saved { list.removeAll { $0 == id } } else { list.append(id) }
+            favourites = list.joined(separator: ",")
+        } label: {
+            Label(saved ? "Remove from Favourites" : "Add to Favourites", systemImage: saved ? "star.slash" : "star")
+        }
+    }
+
+    @ViewBuilder private func shortcuts(_ selection: Shortcut) -> some View {
+        let list = ids(selection == .recent ? recent : favourites).filter { id in
+            if id.hasPrefix("grade:") { return !forEraser && PencilGrade(rawValue: String(id.dropFirst(6))) != nil }
+            return BrushType(rawValue: id) != nil && (forEraser || id != BrushType.pencil.id)
+        }
+        if list.isEmpty {
+            Text(selection == .recent ? "Choose a brush to see it here." : "Hold a brush and choose Add to Favourites.")
+                .font(.subheadline).foregroundStyle(Theme.mutedInk).padding(8)
+        }
+        ForEach(list, id: \.self) { id in
+            if let brush = BrushType(rawValue: id) { brushRow(brush) }
+            else if let grade = PencilGrade(rawValue: String(id.dropFirst(6))) { pencilRow(grade) }
+        }
+    }
 
     /// The library is choosing the eraser's brush.
     private var forEraser: Bool { vm.toolMode == .erase }
@@ -45,6 +83,7 @@ struct BrushPickerContent: View {
                 Text("Studio").tag(true)
             }
             .pickerStyle(.segmented)
+            .onChange(of: studio) { _, _ in shortcut = nil }
             .padding(.horizontal, 8).padding(.vertical, 6)
             library
         }
@@ -143,14 +182,18 @@ struct BrushPickerContent: View {
         HStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    categoryRow("Favourites", icon: "star.fill", selected: shortcut == .favourites) { shortcut = .favourites }
+                    categoryRow("Recent", icon: "clock", selected: shortcut == .recent) { shortcut = .recent }
+                    Divider()
                     if studio {
                         ForEach(StudioBrushSet.all) { group in
                             categoryRow(group.title, icon: group.brushes.first?.systemImage ?? "paintbrush",
-                                        selected: studioSet.id == group.id) { studioSet = group }
+                                        selected: shortcut == nil && studioSet.id == group.id) { shortcut = nil; studioSet = group }
                         }
                     } else {
                         ForEach(BrushType.Category.allCases) { cat in
-                            categoryRow(cat.rawValue, icon: icon(for: cat), selected: category == cat) {
+                            categoryRow(cat.rawValue, icon: icon(for: cat), selected: shortcut == nil && category == cat) {
+                                shortcut = nil
                                 category = cat
                             }
                         }
@@ -167,11 +210,15 @@ struct BrushPickerContent: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     // The eraser takes the plain pencil brush (grades set a colour).
-                    let brushes = studio ? studioSet.brushes : BrushType.brushes(in: category)
-                    ForEach(brushes.filter { forEraser || $0 != .pencil }) { brush in
-                        brushRow(brush)
+                    if let shortcut {
+                        shortcuts(shortcut)
+                    } else {
+                        let brushes = studio ? studioSet.brushes : BrushType.brushes(in: category)
+                        ForEach(brushes.filter { forEraser || $0 != .pencil }) { brush in
+                            brushRow(brush)
+                        }
                     }
-                    if !studio && category == .sketching && !forEraser {
+                    if shortcut == nil && !studio && category == .sketching && !forEraser {
                         Text("PENCILS").font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
                             .padding(.top, 8)
                         ForEach(PencilGrade.allCases) { grade in pencilRow(grade) }
@@ -179,9 +226,10 @@ struct BrushPickerContent: View {
                 }
                 .padding(8)
             }
-            .id(studio ? studioSet.id : category.rawValue)
+            .id(shortcut?.rawValue ?? (studio ? studioSet.id : category.rawValue))
         }
         .onChange(of: forEraser ? vm.eraserBrush?.id : vm.brush.id, initial: true) { _, _ in
+            guard shortcut == nil else { return }
             let active = forEraser ? vm.eraserBrush : vm.brush
             if let active, let group = StudioBrushSet.all.first(where: { $0.brushes.contains(active) }) {
                 studioSet = group
@@ -201,10 +249,12 @@ struct BrushPickerContent: View {
     private func brushRow(_ brush: BrushType) -> some View {
         let selected = isSelectedBrush(brush)
         Button {
+            remember(brush.id)
             if forEraser { vm.selectEraserBrush(brush) } else { vm.selectBrush(brush) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
+                    if ids(favourites).contains(brush.id) { Image(systemName: "star.fill").font(.caption).foregroundStyle(selected ? Color.white : Theme.primary) }
                     Text(brush.title)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(selected ? .white : Theme.ink)
@@ -220,12 +270,14 @@ struct BrushPickerContent: View {
         }
         .accessibilityLabel(brush.title)
         .contextMenu {
+            favouriteButton(brush.id)
             Button { settingsFor = brush } label: { Label("Brush Settings…", systemImage: "slider.horizontal.3") }
         }
     }
 
     private func pencilRow(_ grade: PencilGrade) -> some View {
         Button {
+            remember("grade:" + grade.rawValue)
             vm.selectPencilGrade(grade)
         } label: {
             HStack(spacing: 10) {
@@ -241,6 +293,7 @@ struct BrushPickerContent: View {
             .background(vm.pencilGrade == grade ? Theme.primary : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .contextMenu { favouriteButton("grade:" + grade.rawValue) }
     }
 
     private func isSelectedBrush(_ brush: BrushType) -> Bool {
@@ -289,12 +342,18 @@ struct BrushStrokePreview: View {
 
 /// Renders + caches brush previews.
 enum BrushPreviewRenderer {
-    private static var cache: [String: UIImage] = [:]
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 96
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
     /// Debug: stroke count + bounds of the last render.
     static var lastStats: (Int, CGRect) = (0, .zero)
 
     static func image(for brush: BrushType, color: UIColor, size: CGSize,
-                      settings: BrushSettings? = nil, pointWidth: CGFloat? = nil) -> UIImage {
+                      settings: BrushSettings? = nil, pointWidth: CGFloat? = nil,
+                      path: [CGPoint]? = nil, solid: Bool = false) -> UIImage {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         var key = "\(brush.rawValue)|\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255))|\(Int(size.width))x\(Int(size.height))"
@@ -302,19 +361,22 @@ enum BrushPreviewRenderer {
         // keep an image for every intermediate size and opacity.
         key += "|a\(a)"
         if let pointWidth { key += "|w\(pointWidth)" }
-        if settings == nil, let img = cache[key] { return img }
+        let cacheable = settings == nil && path == nil && !solid
+        if cacheable, let img = cache.object(forKey: key as NSString) { return img }
 
         // Squiggle across the cell (in preview points), drawn like a hand:
         // firm and slow on the downstroke, light and quick on the upstroke,
         // so each brush's pressure / speed dynamics show in its preview.
         let w = size.width, h = size.height
         let n = 60
-        let pts: [CGPoint] = (0...n).map { i in
+        let pts: [CGPoint] = path ?? (0...n).map { i in
             let t = CGFloat(i) / CGFloat(n)
             return CGPoint(x: 8 + t * (w - 16), y: h / 2 + sin(t * .pi * 2) * h * 0.24)
         }
         var strokes: [PKStroke]
-        if let style = settings.flatMap({ brush.stampStyle($0) }) ?? brush.stamp {
+        if solid, !pts.isEmpty {
+            strokes = [StampEngine.solid(points: pts, color: color.withAlphaComponent(1), width: pointWidth ?? 12)]
+        } else if let style = settings.flatMap({ brush.stampStyle($0) }) ?? brush.stamp {
             let width = max(min(brush.defaultWidth * 0.55, h * 0.4), 2.5)
             var particles: [StampParticle] = []
             var prev: CGPoint?
@@ -336,7 +398,7 @@ enum BrushPreviewRenderer {
             let width = pointWidth ?? max(min(typical * 1.1, h * 0.42), 1.8)
             var time = 0.0
             let points = pts.enumerated().map { i, p -> PKStrokePoint in
-                let phase = cos(CGFloat(i) / CGFloat(n) * .pi * 2)          // +1 down … −1 up
+                let phase = path == nil ? cos(CGFloat(i) / CGFloat(n) * .pi * 2) : 0.5          // +1 down … −1 up
                 let pressure = 0.3 + 0.7 * (0.5 + 0.5 * phase)
                 let speed = 200 + 1500 * (0.5 - 0.5 * phase)
                 if i > 0 {
@@ -349,13 +411,15 @@ enum BrushPreviewRenderer {
             }
             var stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
             stroke = BrushDynamicsEngine.apply(stroke, effective.dynamics(for: brush), taper: effective.taper)
-            strokes = StrokeEffects.apply(brush.effects, to: [stroke])
+            strokes = StrokeEffects.apply(effective.effects(for: brush), to: [stroke])
         }
         lastStats = (strokes.count, PKDrawing(strokes: strokes).bounds)
         let img = LayerCompositor.renderDrawing(PKDrawing(strokes: strokes),
                                                 rect: CGRect(origin: .zero, size: size),
                                                 scale: UIScreen.main.scale)
-        if settings == nil { cache[key] = img }
+        if cacheable, let cg = img.cgImage {
+            cache.setObject(img, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+        }
         return img
     }
 }

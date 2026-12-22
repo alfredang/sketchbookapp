@@ -38,6 +38,22 @@ struct BrushSettings: Codable, Equatable {
     var pressureOpacity: Double?
     var speedSize: Double?
 
+    // Optional for backward compatibility with existing saved brushes.
+    enum Grain: String, Codable, CaseIterable { case fine, coarse }
+    enum Tip: String, Codable, CaseIterable { case pen, pencil, crayon, marker, watercolor }
+    var grain: Grain?
+    var grainAmount: Double?
+    var secondTip: Tip?
+    var tipWidth: Double?
+    var tipOffset: Double?
+
+    var hasTexture: Bool { (grain != nil && (grainAmount ?? 0.5) > 0) || secondTip != nil }
+
+    func effects(for brush: BrushType) -> [StrokeEffect] {
+        guard hasTexture, !brush.isStamp else { return brush.effects }
+        return brush.effects + [.texture(self)]
+    }
+
     /// Built-in defaults for a brush, from its dynamics: StreamLine and taper
     /// differ per brush (inking/calligraphy smoothed more, sketching less).
     static func defaults(for brush: BrushType) -> BrushSettings {

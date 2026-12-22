@@ -55,8 +55,36 @@ Tick each item after verifying it on the device.
 
 - [ ] (#54) Switch Settings → Appearance between Light, Dark and System. Check the Disc panel, history, swatches and palette menu against the toolbar. Reopen the app and verify the theme persists and artwork colours stay unchanged.
 
+## Mountain Cabin tutorial
+
+- [ ] (#55) Test Pine Ridge with short vertical strokes and broken mountain edges.
+- [ ] (#56) Test Forest Canopy with overlapping leaf clusters and adjust Spacing.
+- [ ] (#57) Check Classic Clouds and Studio Cloud Bank for soft edges before and after lifting the Pencil.
+- [ ] (#58) Compare Medium Hard Airbrush with Sky Haze at equal size and opacity.
+- [ ] (#59) Compare stamp and effect brushes at 50% and 100% on standard and A4 canvases. Direct PencilKit tools and Solid Colour retain their native caps.
+- [ ] (#60) Switch Gaussian Blur between pixels and percent without changing the preview. On A4, 50% should equal 124 px. This is Sketchbook's scale.
+- [ ] (#61) Switch Palettes between seven and ten columns. Import a sparse palette again to check blank positions in ten-column mode. Older imports lack position data.
+- [ ] (#62) Hold a brush to add or remove a favourite. Check Favourites and the 12 most recent choices after relaunching.
+- [ ] (#63) Open Brushes → Studio → Landscape. Check the five brushes with Solid Colour off.
+- [ ] (#64) Run the Mountain Cabin sRGB test, then compare exported samples against the [artist's palette](https://www.youtube.com/watch?v=fCVJcZpB6BQ) on iPad.
+
+## Phase 1 — Brushes and painting
+
+These changes need an iOS build and device checks.
+
+- [ ] (#65) With Solid Colour off, compare Fine and Coarse grain on line brushes at different amounts. Check the pad, canvas and exported drawing.
+- [ ] (#66) Select a brush, switch to Smudge and enable its texture. Compare a pencil, a bristle brush and a stamp against the default round smudge.
+- [ ] (#67) Check 1%, 50% and 100% in the sidebar, size menu and custom slider for drawing, erasing and smudging. Each tool keeps its own diameter range.
+- [ ] (#68) Check the optional hover ring at several zoom levels with a supported Pencil or pointer. The ring estimates diameter before pressure is applied.
+- [ ] (#69) Try Wet Paint under Smudge. Test dilution, pickup, alpha lock, undo and sRGB and Display P3 documents. Wet Paint and texture default to off.
+- [ ] (#70) First version. Save named variations of existing brushes under Brush Settings → My presets. Apply, relaunch and delete with confirmation. Creating new tip shapes is pending.
+- [ ] (#71) Export a Sketchbook JSON preset, import on a second device and apply it under its base brush. Check duplicate names and invalid files. Third-party brush formats are unsupported.
+- [ ] (#72) On a line brush, add a second tip, adjust its width and offset, and check that both paths undo together. Particle stamps keep their own controls.
+- [ ] (#73) Draw on light and dark paper in Try brush. Check the scaled texture on lift, clear the pad and confirm the document and undo history are untouched.
+- [ ] (#74) First pass. Preview caching is bounded and interior smudge dabs skip clearing overwritten pixels. Profile large canvases on device before claiming a speed improvement.
+
 ## Device testing
 
-- [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at sizes 1, 30 and 60 with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.
+- [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at 1%, 50% and 100% (approximately the original sizes 1, 30 and 60) with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.
 
 The CSV records preset parameters and requested sizes before PencilKit limits. Rendered widths and pressure response require device measurements.

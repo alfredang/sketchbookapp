@@ -18,6 +18,7 @@ struct EditorView: View {
     @State private var drawingInk = false
     @State private var floatingPhoto: UIImage?
     @State private var showShapes = false
+    @AppStorage("showBrushCursor") private var showBrushCursor = true
     @State private var showWidth = false
     @State private var showFillColor = false
     /// Gradient fill being aimed: drag start → current point (display space).
@@ -564,22 +565,14 @@ struct EditorView: View {
     private var brushSidebar: some View {
         let erasing = vm.toolMode == .erase
         let smudging = vm.toolMode == .smudge
-        let sizeValue = smudging ? Double(vm.smudgeSettings.size)
-            : erasing ? Double(vm.eraseWidth) : Double(vm.width)
-        let sizeBinding: Binding<Double> = smudging
-            ? Binding(get: { Double(vm.smudgeSettings.size) }, set: { vm.smudgeSettings.size = CGFloat($0) })
-            : erasing
-                ? Binding(get: { Double(vm.eraseWidth) }, set: { vm.eraseWidth = CGFloat($0) })
-                : Binding(get: { Double(vm.width) }, set: { vm.width = CGFloat($0) })
-        let diameter = smudging || (erasing && !vm.isBrushErasing) ? CGFloat(sizeValue) : vm.brushDiameter
-        let screenDiameter = vm.isStampActive || smudging ? diameter : diameter * (canvasZoom > 0 ? canvasZoom : 1)
-        let smudgeRange = Double(SmudgeSettings.sizeRange.lowerBound)...Double(SmudgeSettings.sizeRange.upperBound)
+        let sizeValue = vm.toolSizePercent
+        let diameter = vm.toolDiameter
+        let screenDiameter = vm.screenDiameter(zoom: canvasZoom > 0 ? canvasZoom : 1)
         return VStack(spacing: 6) {
             sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle")
-            VerticalSlider(value: sizeBinding,
-                           range: smudging ? smudgeRange : erasing ? 4...120 : 1...60,
+            VerticalSlider(value: $vm.toolSizePercent, range: 1...100,
                            label: smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size slider",
-                           valueText: "≈ \(Int(diameter.rounded())) px") {
+                           valueText: "\(Int(sizeValue))% · ≈ \(Int(diameter.rounded())) \(vm.isStampActive ? "pt" : "px")") {
                 let d = min(max(screenDiameter, 1), 56)
                 Circle()
                     .fill(erasing || smudging ? Theme.ink.opacity(0.15) : vm.color)
@@ -589,13 +582,13 @@ struct EditorView: View {
             .frame(height: isRegular ? 150 : 104)
             // The value doubles as the size-options button.
             Button { showWidth.toggle() } label: {
-                Text("\(Int(sizeValue.rounded()))")
+                Text("\(Int(sizeValue.rounded()))%")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .frame(width: 40, height: 22)
                     .background(Theme.ink.opacity(0.06), in: Capsule())
             }
             .accessibilityLabel("Size options")
-            .accessibilityValue("\(Int(sizeValue.rounded())) points")
+            .accessibilityValue("\(Int(sizeValue.rounded()))%")
             .popover(isPresented: $showWidth) { widthPopover.presentationCompactAdaptation(.popover) }
 
             // Eyedropper (Procreate's modify button): tap, then touch the canvas.
@@ -690,23 +683,19 @@ struct EditorView: View {
     private var sizeMenuButton: some View {
         let erasing = vm.toolMode == .erase
         let smudging = vm.toolMode == .smudge
-        let current = smudging ? Double(vm.smudgeSettings.size)
-            : erasing ? Double(vm.eraseWidth) : Double(vm.width)
-        let presets: [Double] = smudging ? [8, 16, 24, 40, 60, 90, 120, 150]
-            : erasing ? [4, 8, 16, 24, 40, 60, 90, 120]
-            : [1, 2, 3, 5, 8, 12, 16, 24, 32, 45, 60]
+        let current = vm.toolSizePercent
+        let presets: [Double] = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100]
         return Menu {
             Section(smudging ? "Smudge Size" : erasing ? "Eraser Size" : "Brush Size") {
                 ForEach(presets, id: \.self) { p in
                     Button {
-                        if smudging { vm.smudgeSettings.size = CGFloat(p) }
-                        else if erasing { vm.eraseWidth = CGFloat(p) } else { vm.width = CGFloat(p) }
+                        vm.toolSizePercent = p
                         Haptics.select()
                     } label: {
                         if abs(p - current) < 0.5 {
-                            Label("\(Int(p))", systemImage: "checkmark")
+                            Label("\(Int(p))%", systemImage: "checkmark")
                         } else {
-                            Text("\(Int(p))")
+                            Text("\(Int(p))%")
                         }
                     }
                 }
@@ -718,9 +707,9 @@ struct EditorView: View {
             HStack(spacing: 5) {
                 Circle()
                     .fill(Theme.ink)
-                    .frame(width: max(4, min((smudging ? current : Double(vm.brushDiameter)) * 0.45, 18)), height: max(4, min((smudging ? current : Double(vm.brushDiameter)) * 0.45, 18)))
+                    .frame(width: max(4, min(vm.toolDiameter * 0.45, 18)), height: max(4, min(vm.toolDiameter * 0.45, 18)))
                     .frame(width: 18, height: 18)
-                Text("\(Int(current.rounded()))")
+                Text("\(Int(current.rounded()))%")
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                 Image(systemName: "chevron.down").font(.caption2)
             }
@@ -731,7 +720,7 @@ struct EditorView: View {
         }
         .help(smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size")
         .accessibilityLabel(smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size")
-        .accessibilityValue("\(Int(current.rounded())) points")
+        .accessibilityValue("\(Int(current.rounded()))%")
         .accessibilityIdentifier("sizeMenu")
     }
 
@@ -1007,20 +996,40 @@ struct EditorView: View {
     }
 
     private var widthPopover: some View {
+        ViewThatFits(in: .vertical) {
+            sizeControls.fixedSize(horizontal: false, vertical: true)
+            ScrollView { sizeControls }.frame(width: 280, height: 300)
+        }
+    }
+
+    private var sizeControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.toolMode == .smudge {
-                Text("Smudge Size: \(Int(vm.smudgeSettings.size)) pt").font(.subheadline)
-                Slider(value: $vm.smudgeSettings.size, in: SmudgeSettings.sizeRange)
+                Text("Smudge Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
+                Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
                     .accessibilityLabel("Smudge size")
                 Text("Strength: \(Int((vm.smudgeSettings.strength * 100).rounded()))%").font(.subheadline)
                 Slider(value: $vm.smudgeSettings.strength, in: SmudgeSettings.strengthRange)
                     .accessibilityLabel("Smudge strength")
-                Text("Low strength blends in place; high strength pulls the paint along.")
-                    .font(.caption).foregroundStyle(Theme.mutedInk)
+                Toggle("Use \(vm.brush.title) texture", isOn: $vm.smudgeSettings.useBrushTip)
+                Toggle("Wet Paint", isOn: $vm.smudgeSettings.wetPaint)
+                if vm.smudgeSettings.wetPaint {
+                    Text("Dilution: \(Int((vm.smudgeSettings.dilution * 100).rounded()))%")
+                    Slider(value: $vm.smudgeSettings.dilution, in: 0...1)
+                        .accessibilityLabel("Dilution")
+                    Text("Colour pickup: \(Int((vm.smudgeSettings.paintPickup * 100).rounded()))%")
+                    Slider(value: $vm.smudgeSettings.paintPickup, in: 0...1)
+                        .accessibilityLabel("Colour pickup")
+                    Text("Dilution reduces the starting colour. Pickup adds colour from the layer as you drag.")
+                        .font(.caption).foregroundStyle(Theme.mutedInk)
+                } else {
+                    Text("High strength pulls paint further. Choose a brush before smudging to change the texture.")
+                        .font(.caption).foregroundStyle(Theme.mutedInk)
+                }
             } else if vm.toolMode == .erase {
-                Text("Eraser Size: \(Int(vm.eraseWidth)) pt").font(.subheadline)
+                Text("Eraser Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
                 HStack(spacing: 12) {
-                    Slider(value: $vm.eraseWidth, in: 4...120)
+                    Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
                     Circle()
                         .stroke(Theme.ink.opacity(0.7), lineWidth: 1.5)
                         .background(Circle().fill(Theme.ink.opacity(0.08)))
@@ -1042,10 +1051,11 @@ struct EditorView: View {
                     Label("Clear All Pages", systemImage: "eraser.line.dashed")
                 }
             } else {
-                Text("Brush Size: \(Int(vm.width))").font(.subheadline)
-                Slider(value: $vm.width, in: 1...60)
+                Text("Brush Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
+                Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
                     .accessibilityLabel("Brush size")
             }
+            Toggle("Brush cursor on hover", isOn: $showBrushCursor)
             Divider()
             Button {
                 showWidth = false
@@ -1249,6 +1259,9 @@ struct EditorView: View {
                 }
             }
             .frame(width: disp.width, height: disp.height)
+            .modifier(BrushCursor(enabled: showBrushCursor && !vm.eyedropperArmed &&
+                (vm.toolMode == .draw || vm.toolMode == .erase || vm.toolMode == .smudge),
+                diameter: vm.screenDiameter(zoom: eff)))
             .clipped()
             .background(GeometryReader { g in
                 Color.clear

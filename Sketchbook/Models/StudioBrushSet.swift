@@ -10,6 +10,7 @@ struct StudioBrushSet: Identifiable {
     let brushes: [BrushType]
 
     static let all: [StudioBrushSet] = [
+        landscapeSet,
         pencilsSet,
         pensSet,
         inksSet,
@@ -68,6 +69,22 @@ struct StudioBrushSet: Identifiable {
         perBurst: 1...3, size: 0.43...1.22, alpha: 0.7...1, hueJitter: 0.12)
     private static let snow = StampStyle(shapes: [.flake, .dot], spacing: 1.4, scatter: 2.32,
         perBurst: 1...4, size: 0.4...1.2, alpha: 0.36...1, rotationJitter: .pi, whiteMix: 0.8)
+
+    private static let landscapeSet = StudioBrushSet(id: "landscape", title: "Landscape", brushes: [
+        BrushType("studio.landscape.ridge", "Pine Ridge", .artistic, "mountain.2",
+                  ink: .pen, width: 24, stamp: StampStyle(shapes: [.ridge], spacing: 0.2, scatter: 0.19,
+                    perBurst: 1...2, size: 0.36...1.05, alpha: 0.65...1, rotationJitter: 0.32, brightnessJitter: 0.06)),
+        BrushType("studio.landscape.canopy", "Forest Canopy", .organic, "leaf",
+                  ink: .pen, width: 22, stamp: StampStyle(shapes: [.leaf, .petal], spacing: 0.27, scatter: 0.48,
+                    perBurst: 4...7, size: 0.12...0.52, alpha: 0.48...0.94, rotationJitter: 1.1,
+                    followDirection: true, brightnessJitter: 0.12)),
+        BrushType("studio.landscape.cloud", "Cloud Bank", .elements, "cloud.fill",
+                  ink: .pen, width: 32, stamp: .cloudBank),
+        BrushType("studio.landscape.medium-hard", "Medium Hard Airbrush", .airbrushing, "aqi.medium",
+                  ink: .marker, width: 26, opacity: 0.84, effects: [.glow(spread: 0.48, core: false)]),
+        BrushType("studio.landscape.haze", "Sky Haze", .airbrushing, "cloud.fog",
+                  ink: .marker, width: 34, opacity: 0.24, effects: [.glow(spread: 1.65, core: false)])
+    ])
 
     private static let pencilsSet = StudioBrushSet(id: "pencils", title: "Pencils", brushes: [
             BrushType("studio.pencils.lead-whisper", "Lead Whisper", .sketching, "pencil",

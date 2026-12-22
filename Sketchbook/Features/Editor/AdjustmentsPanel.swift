@@ -61,6 +61,7 @@ struct AdjustmentDetail: View {
     var onApplied: () -> Void
 
     @ObservedObject private var library = GradientLibrary.shared
+    @AppStorage("blurUsesPercent") private var blurUsesPercent = false
     @State private var params: [String: Double] = [:]
     @State private var baseImage: UIImage?
     @State private var previewImage: UIImage?
@@ -217,7 +218,9 @@ struct AdjustmentDetail: View {
     private var controls: some View {
         VStack(spacing: 14) {
             ForEach(adjustment.parameters.filter { adjustment.isVisible($0, params) }) { param in
-                if let options = param.options {
+                if adjustment == .gaussianBlur && param.key == "radius" {
+                    blurControl(param)
+                } else if let options = param.options {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(param.label).font(.subheadline).foregroundStyle(Theme.ink)
                         Picker(param.label, selection: modeBinding(param)) {
@@ -242,6 +245,33 @@ struct AdjustmentDetail: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func blurControl(_ param: AdjustmentParam) -> some View {
+        let radius = binding(param)
+        let limit = AdjustmentEngine.blurLimit(for: vm.document.canvasSize)
+        let percent = Binding<Double>(get: { radius.wrappedValue * 100 / limit },
+                                      set: { radius.wrappedValue = $0 * limit / 100 })
+        return VStack(alignment: .leading, spacing: 6) {
+            Picker("Blur units", selection: $blurUsesPercent) {
+                Text("Pixels").tag(false)
+                Text("Percent").tag(true)
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Text("Radius")
+                Spacer()
+                Text(String(format: "%.1f px · %.1f%%", radius.wrappedValue, percent.wrappedValue))
+                    .monospacedDigit()
+            }
+            .font(.subheadline)
+            if blurUsesPercent {
+                Slider(value: percent, in: 0...100).accessibilityLabel("Blur percentage")
+                Text("100% is \(Int(limit.rounded())) px on this canvas.").font(.caption).foregroundStyle(Theme.mutedInk)
+            } else {
+                Slider(value: radius, in: 0...limit).accessibilityLabel("Radius")
+            }
+        }
     }
 
     private func valueLabel(_ param: AdjustmentParam) -> String {

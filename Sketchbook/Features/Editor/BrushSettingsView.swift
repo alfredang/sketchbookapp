@@ -15,6 +15,8 @@ struct BrushSettingsView: View {
     private var appDrawn: Bool { !brush.isStamp && !brush.drawsDirect && !brush.keepsNativePoints }
     private var solid: Bool { vm.toolMode == .draw && settings.solidColourEnabled }
 
+    private var diameter: CGFloat { vm.previewDiameter(for: brush, settings: settings) }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -22,15 +24,15 @@ struct BrushSettingsView: View {
                     Group {
                         if solid {
                             Capsule().fill(Color(uiColor: vm.inkColor))
-                                .frame(height: 32 * vm.brushDiameter / (32 + vm.brushDiameter))
+                                .frame(height: 32 * diameter / (32 + diameter))
                         } else {
                             BrushStrokePreview(brush: brush, color: Theme.ink.opacity(Double(vm.activeInkColor.cgColor.alpha)),
-                                               settings: settings, diameter: vm.brushDiameter)
+                                               settings: settings, diameter: diameter)
                         }
                     }
                         .frame(height: 56)
                         .accessibilityLabel("Brush preview")
-                    Text("Scaled preview · Approx. \(Int(vm.brushDiameter.rounded())) \(brush.isStamp && !solid ? "pt" : "px") at current size")
+                    Text("Scaled preview · Approx. \(Int(diameter.rounded())) \(brush.isStamp && !solid ? "pt" : "px") at current size")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if vm.toolMode == .draw {
@@ -40,6 +42,10 @@ struct BrushSettingsView: View {
                         Text("Paint over existing colours with an opaque round stroke. Apple Pencil pressure still sets the width, and the stroke never changes when you lift. Turn off to restore this brush’s texture and opacity.")
                     }
                 }
+                Section("Try brush") {
+                    BrushTestPad(brush: brush, settings: settings, solid: solid,
+                                 color: vm.activeInkColor, diameter: diameter)
+                }
                 Section("Size") {
                     sliderRow("Minimum size", value: $settings.sizeMin, range: 0...1)
                     sliderRow("Maximum size", value: $settings.sizeMax, range: 0...1)
@@ -47,6 +53,7 @@ struct BrushSettingsView: View {
                 if !solid {
                     strokeControls
                 }
+                BrushPresets(brush: brush, settings: $settings)
                 Section {
                     Button(role: .destructive) {
                         vm.resetBrushSettings(for: brush)
@@ -83,11 +90,34 @@ struct BrushSettingsView: View {
                 sliderRow("Taper", value: $settings.taper, range: 0...1)
             }
         }
-        if !brush.isStamp && !appDrawn {
+        if !brush.isStamp {
+            Section("Grain and dual brush") {
+                Picker("Grain", selection: $settings.grain) {
+                    Text("Off").tag(BrushSettings.Grain?.none)
+                    ForEach(BrushSettings.Grain.allCases, id: \.self) { grain in
+                        Text(grain.rawValue.capitalized).tag(Optional(grain))
+                    }
+                }
+                if settings.grain != nil {
+                    sliderRow("Grain amount", value: optional(\.grainAmount, 0.5), range: 0...1)
+                }
+                Picker("Second tip", selection: $settings.secondTip) {
+                    Text("Off").tag(BrushSettings.Tip?.none)
+                    ForEach(BrushSettings.Tip.allCases, id: \.self) { tip in
+                        Text(tip == .watercolor ? "Watercolour" : tip.rawValue.capitalized).tag(Optional(tip))
+                    }
+                }
+                if settings.secondTip != nil {
+                    sliderRow("Tip width", value: optional(\.tipWidth, 0.5), range: 0.1...1.5)
+                    sliderRow("Tip offset", value: optional(\.tipOffset, 0.5), range: -1...1)
+                }
+            }
+        }
+        if !brush.isStamp && !appDrawn && !settings.hasTexture {
             Section {} footer: {
                 Text("This brush draws directly with Apple Pencil: pressing harder makes it bigger and darker, tilting shades with the side of a pencil, and every stroke stays exactly as you draw it.")
             }
-        } else if !brush.isStamp {
+        } else if appDrawn {
             Section {
                 sliderRow("Pressure → Size", value: optional(\.pressureSize, brush.dynamics.pressureSize),
                           range: 0...1)
