@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12]
+- Colour profiles: choose sRGB or Display P3 for a sketch in New Sketch or in Colours > Value. Fills and exported images use the sketch's profile, so colours match other apps that use the same profile. Older sketches stay sRGB.
+- Typing a hex colour and tapping Set now gives that exact colour at full opacity.
+- Palette import from Files works with Procreate .swatches files, renamed ZIP files, an extracted Swatches.json and its folder, including from iCloud Drive. Palettes in sRGB and Display P3 keep their colours.
+- Sketchbook now asks before deleting a sketch, page, layer, palette, swatch, gradient or canvas preset, and before clearing artwork or colour history.
+- The colour Disc, history and palettes follow the Light, Dark or System appearance chosen in Settings.
+
 ## [1.11]
 - What you draw is what you get: nothing about a stroke changes when you lift Apple Pencil. Marker and watercolor brushes no longer darken or blend into the paint beneath, and every brush still responds to pressure.
 - Layer groups: drag a layer onto another to group them, nest groups inside groups, and drag layers in or out to rearrange. Collapse a group, hide it, or set its opacity in one place.
