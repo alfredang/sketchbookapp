@@ -99,6 +99,9 @@ struct TextLayerInfo: Codable, Equatable {
     var centerX: Double
     var centerY: Double
     var rotation: Double? = nil
+    var letterSpacing: Double?
+    var lineSpacing: Double?
+    var curveDegrees: Double?
 
     var center: CGPoint {
         get { CGPoint(x: centerX, y: centerY) }

@@ -160,6 +160,48 @@ extension EditorViewModel {
         layerThumbCache.removeValue(forKey: document.layers[li].id)
     }
 
+    func warpUnavailable(_ selected: SelectionSession) -> String? {
+        guard selected.isIdentity else { return "Apply the current transform and select again before warping." }
+        guard let layer = document.layers.first(where: { $0.id == selected.layerID }),
+              !layer.isLocked, !layer.isReference else { return "Choose an unlocked drawing layer." }
+        if selected.includesImage && layer.text != nil { return "Editable text cannot be warped." }
+        if layer.edits?.mask.isEmpty == false { return "Mesh Warp is unavailable on layers with a mask." }
+        let drawing = layer.drawing
+        if selected.indices.contains(where: { !drawing.strokes.indices.contains($0) || drawing.strokes[$0].mask != nil }) {
+            return "Mesh Warp cannot preserve partially erased strokes."
+        }
+        return nil
+    }
+
+    func applyWarp(_ grid: WarpGrid) {
+        guard grid != WarpGrid(), let s = selection, warpUnavailable(s) == nil,
+              let index = document.layers.firstIndex(where: { $0.id == s.layerID }) else { return }
+        var layer = document.layers[index]
+        if s.includesImage {
+            guard let image = layer.image,
+                  let data = grid.render(image, size: document.canvasSize, bounds: s.bounds).pngData() else {
+                showToast("Could not render the warped layer.")
+                return
+            }
+            layer.imageData = data
+            layer.imageModifiedAt = Date()
+        }
+        if !s.indices.isEmpty {
+            var drawing = layer.drawing
+            for i in s.indices {
+                let stroke = drawing.strokes[i]
+                drawing.strokes[i] = SelectionEngine.remapped(stroke) { grid.map($0, in: s.bounds) }
+            }
+            layer.drawing = drawing
+            layer.placedShapes = nil
+        }
+        selection = nil
+        snapshot()
+        document.layers[index] = layer
+        invalidateLayerImage(layer.id)
+        layerThumbCache.removeValue(forKey: layer.id)
+    }
+
     /// Delete the selected strokes (one undo step).
     func deleteSelection() {
         guard let s = selection, let li = document.layers.firstIndex(where: { $0.id == s.layerID }) else { return }

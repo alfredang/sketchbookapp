@@ -22,6 +22,11 @@ struct PenFeel: Codable, Equatable {
     var touchUndoGestures: Bool = true
     /// What a double-tap on Apple Pencil (2nd generation / Pro) does.
     var pencilDoubleTap: PencilTapAction = .undo
+    var doubleTap: PencilTapAction = .undo
+    var twoFingerTap: PencilTapAction = .undo
+    var threeFingerTap: PencilTapAction = .redo
+    var fourFingerTap: PencilTapAction = .fullScreen
+    var squeeze: PencilTapAction = .eraser
 
 
     static let linear: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)]
@@ -100,18 +105,32 @@ extension PenFeel {
         motionExpression = try c.decodeIfPresent(Double.self, forKey: .motionExpression) ?? d.motionExpression
         pressureSmoothing = try c.decodeIfPresent(Double.self, forKey: .pressureSmoothing) ?? d.pressureSmoothing
         touchUndoGestures = try c.decodeIfPresent(Bool.self, forKey: .touchUndoGestures) ?? d.touchUndoGestures
+        doubleTap = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .doubleTap)) ?? d.doubleTap
+        twoFingerTap = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .twoFingerTap)) ?? d.twoFingerTap
+        threeFingerTap = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .threeFingerTap)) ?? d.threeFingerTap
+        fourFingerTap = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .fourFingerTap)) ?? d.fourFingerTap
+        squeeze = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .squeeze)) ?? d.squeeze
         pencilDoubleTap = (try? c.decodeIfPresent(PencilTapAction.self, forKey: .pencilDoubleTap)) ?? d.pencilDoubleTap
     }
 }
 
 /// Apple Pencil double-tap action (Procreate: Prefs → Gesture controls).
 enum PencilTapAction: String, Codable, CaseIterable, Identifiable {
-    case undo, eraser, off
+    case undo, redo, eraser, brush, smudge, fill, eyedropper, layers, colours, quickMenu, fullScreen, off
     var id: String { rawValue }
     var title: String {
         switch self {
         case .undo: return "Undo"
-        case .eraser: return "Switch to Eraser"
+        case .eraser: return "Toggle eraser"
+        case .redo: return "Redo"
+        case .brush: return "Brush"
+        case .smudge: return "Smudge"
+        case .fill: return "Fill"
+        case .eyedropper: return "Eyedropper"
+        case .layers: return "Layers"
+        case .colours: return "Colours"
+        case .quickMenu: return "QuickMenu"
+        case .fullScreen: return "Full screen"
         case .off: return "Do Nothing"
         }
     }

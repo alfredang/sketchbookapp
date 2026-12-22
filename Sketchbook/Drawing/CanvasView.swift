@@ -57,6 +57,8 @@ struct CanvasView: UIViewRepresentable {
     /// tap = redo.
     var onTwoFingerTap: (() -> Void)?
     var onThreeFingerTap: (() -> Void)?
+    var onFourFingerTap: (() -> Void)?
+    var onFingerDoubleTap: (() -> Void)?
     /// Apple Pencil double-tap (2nd gen) / squeeze (Pencil Pro) — used to
     /// toggle between the current tool and the eraser.
     var onPencilAction: (() -> Void)?
@@ -107,10 +109,10 @@ struct CanvasView: UIViewRepresentable {
         pencil.delegate = context.coordinator
         canvas.addInteraction(pencil)
 
-        // Two-finger tap → undo, three-finger tap → redo (fingers only; the
-        // Pencil never triggers these).
+        // Configurable finger shortcuts. Apple Pencil has its own interaction.
         for (touches, action) in [(2, #selector(Coordinator.handleTwoFingerTap(_:))),
-                                  (3, #selector(Coordinator.handleThreeFingerTap(_:)))] {
+                                  (3, #selector(Coordinator.handleThreeFingerTap(_:))),
+                                  (4, #selector(Coordinator.handleFourFingerTap(_:)))] {
             let tap = UITapGestureRecognizer(target: context.coordinator, action: action)
             tap.numberOfTouchesRequired = touches
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -118,7 +120,7 @@ struct CanvasView: UIViewRepresentable {
             canvas.addGestureRecognizer(tap)
         }
 
-        // One-finger double-tap → undo, only while fingers don't draw
+        // One-finger double-tap is only enabled while fingers don't draw
         // (Pencil-only mode, the iPad default); a drawing finger makes dots.
         let doubleTap = UITapGestureRecognizer(target: context.coordinator,
                                                action: #selector(Coordinator.handleDoubleTap(_:)))
@@ -367,7 +369,12 @@ struct CanvasView: UIViewRepresentable {
         @objc func handleDoubleTap(_ gr: UITapGestureRecognizer) {
             guard gr.state == .ended, !isDrawing, parent.pencilOnly,
                   PenFeelStore.current.touchUndoGestures else { return }
-            parent.onTwoFingerTap?()
+            parent.onFingerDoubleTap?()
+        }
+
+        @objc func handleFourFingerTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended, !isDrawing, PenFeelStore.current.touchUndoGestures else { return }
+            parent.onFourFingerTap?()
         }
 
         @objc func handleThreeFingerTap(_ gr: UITapGestureRecognizer) {

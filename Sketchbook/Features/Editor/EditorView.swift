@@ -13,7 +13,6 @@ struct EditorView: View {
     @State private var showBrushes = false
     @AppStorage("brushBar.hidden") private var brushHidden = false
     @AppStorage("brushBar.right") private var brushRight = false
-    @State private var guideLayout = GuideLayout()
     @State private var editGuide = false
     @State private var drawingInk = false
     @State private var floatingPhoto: UIImage?
@@ -37,6 +36,11 @@ struct EditorView: View {
     @State private var showReplay = false
     @State private var showAddText = false
     @State private var showPenFeel = false
+    @State private var canvasOnly = false
+    @State private var showQuickMenu = false
+    @State private var showShortcutSettings = false
+    @AppStorage("editor.quickMenu") private var quickSlots = PencilTapAction.defaultMenu
+    @AppStorage("editor.toolbar") private var toolbarOrder = ""
     @State private var showCast = false
     /// Global location of a colour being dragged from the colour button.
     @State private var colorDropPoint: CGPoint?
@@ -87,7 +91,7 @@ struct EditorView: View {
     var body: some View {
         HStack(spacing: 0) {
             // iPad: docked, collapsible pages sidebar on the left.
-            if isRegular {
+            if isRegular && !canvasOnly {
                 if pagesPanelCollapsed {
                     expandPagesButton
                 } else {
@@ -98,28 +102,35 @@ struct EditorView: View {
                 }
             }
             VStack(spacing: 0) {
-                Deferred { topBar }
-                if vm.isolateActiveLayer {
+                if !canvasOnly { Deferred { topBar } }
+                if vm.isolateActiveLayer && !canvasOnly {
                     Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
                         .font(.caption.bold()).padding(6)
                 }
-                Divider()
-                if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
+                if !canvasOnly { Divider() }
+                if !canvasOnly && vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
                 Deferred { canvasArea }
                     .background(Theme.background)
-                    .overlay(alignment: .bottom) { Deferred { pageControl } }
+                    .overlay(alignment: .bottom) { if !canvasOnly { Deferred { pageControl } } }
                     .overlay(alignment: brushRight ? .trailing : .leading) {
-                        Deferred { brushDock }
+                        if !canvasOnly { Deferred { brushDock } }
                     }
                     .overlay {
-                        if let photo = floatingPhoto {
+                        if !canvasOnly, let photo = floatingPhoto {
                             FloatingReference(photo: photo) { floatingPhoto = nil }
                         }
                     }
-                    .overlay(alignment: .topTrailing) { CastChip { showCast = true } }
+                    .overlay(alignment: .topTrailing) {
+                        if canvasOnly {
+                            Button { canvasOnly = false } label: {
+                                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                    .frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
+                            }.accessibilityLabel("Show drawing tools").padding(8)
+                        } else { CastChip { showCast = true } }
+                    }
             }
             // iPad: docked, collapsible, tabbed inspector on the right.
-            if isRegular {
+            if isRegular && !canvasOnly {
                 if sidePanelCollapsed {
                     expandPanelButton
                 } else {
@@ -132,6 +143,18 @@ struct EditorView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .overlay { colorDropMarker }
+        .statusBarHidden(canvasOnly)
+        .background { EditorKeyCommands(run: performShortcut) }
+        .overlay {
+            if showQuickMenu {
+                DrawingQuickMenu(actions: PencilTapAction.menu(quickSlots), run: performShortcut,
+                                 customize: { showQuickMenu = false; showShortcutSettings = true },
+                                 close: { showQuickMenu = false })
+            }
+        }
+        .sheet(isPresented: $showShortcutSettings) {
+            EditorShortcutSettings(menu: $quickSlots, toolbar: $toolbarOrder)
+        }
         .sheet(isPresented: $showColorPanel) {
             ColorPanelSheet(vm: vm).presentationDetents([.medium, .large])
         }
@@ -369,6 +392,28 @@ struct EditorView: View {
         }
     }
 
+    private func performShortcut(_ action: PencilTapAction) {
+        if action != .quickMenu { showQuickMenu = false }
+        switch action {
+        case .undo: if vm.canUndo { vm.undo() }
+        case .redo: if vm.canRedo { vm.redo() }
+        case .eraser: vm.togglePencilEraser()
+        case .brush: vm.toolMode = .draw
+        case .smudge: vm.toolMode = .smudge
+        case .fill: vm.toolMode = .fill
+        case .eyedropper: vm.toggleEyedropper()
+        case .layers:
+            canvasOnly = false
+            openPicker(.layers) { showLayers = true }
+        case .colours:
+            canvasOnly = false
+            openColorPanel()
+        case .quickMenu: showQuickMenu.toggle()
+        case .fullScreen: canvasOnly.toggle()
+        case .off: break
+        }
+    }
+
     // MARK: - Top toolbar
 
     /// Procreate-style arrangement: Gallery + actions / adjustments /
@@ -472,12 +517,16 @@ struct EditorView: View {
     /// Right cluster: brush, eraser, shapes, fill, finger toggle, layers, colour.
     @ViewBuilder
     private var trailingTools: some View {
-        brushButton
-        smudgeButton
-        eraserButton
-        shapesButton
-        fillButton
-        fingerDrawingButton
+        ForEach(PaintingControl.ordered(toolbarOrder)) { control in
+            switch control {
+            case .brush: brushButton
+            case .smudge: smudgeButton
+            case .eraser: eraserButton
+            case .shapes: shapesButton
+            case .fill: fillButton
+            case .fingerDrawing: fingerDrawingButton
+            }
+        }
         if isRegular {
             // iPad: Layers lives in the side panel's tab strip (it sat right
             // under this button as a second, identical icon), so the bar
@@ -977,6 +1026,9 @@ struct EditorView: View {
             Button { vm.commitSelection(); showAddText = true } label: {
                 Label("Add Text", systemImage: "textformat")
             }
+            Button { showQuickMenu = true } label: { Label("QuickMenu", systemImage: "square.grid.2x2") }
+            Button { showShortcutSettings = true } label: { Label("Customise tools", systemImage: "slider.horizontal.3") }
+            Button { canvasOnly = true } label: { Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
             Button { vm.commitSelection(); showReplay = true } label: {
                 Label("Replay", systemImage: "play.rectangle")
             }
@@ -1126,6 +1178,9 @@ struct EditorView: View {
                 }
             }
 
+            if vm.perspective != .off {
+                Toggle("Drawing Assist", isOn: $vm.drawingAssistEnabled)
+            }
             Menu("Drawing Guide") {
                 ForEach(PerspectiveGuide.allCases) { g in
                     Button {
@@ -1139,7 +1194,7 @@ struct EditorView: View {
 
             if [PerspectiveGuide.onePoint, .twoPoint, .threePoint].contains(vm.perspective) {
                 Toggle("Edit Perspective Guide", isOn: $editGuide)
-                Button("Reset Guide") { guideLayout = GuideLayout() }
+                Button("Reset Guide") { vm.guideLayout = GuideLayout() }
             }
 
             Menu("Filter Effect") {
@@ -1216,7 +1271,7 @@ struct EditorView: View {
                 // Symmetry + perspective/drawing guides (zoom-synced)
                 Group {
                     SymmetryGuides(mode: vm.symmetry, size: disp)
-                    PerspectiveGuides(guide: vm.perspective, size: disp, layout: guideLayout)
+                    PerspectiveGuides(guide: vm.perspective, size: disp, layout: vm.guideLayout)
                     if let step = vm.tutorialStep, vm.document.tutorial?.showsGuide != false {
                         Deferred { TutorialGuideView(step: step, size: disp) }
                     }
@@ -1286,7 +1341,7 @@ struct EditorView: View {
                 }
 
                 if editGuide {
-                    GuideControls(guide: vm.perspective, layout: $guideLayout,
+                    GuideControls(guide: vm.perspective, layout: $vm.guideLayout,
                                   size: disp, zoom: zf, offset: off) { editGuide = false }
                 }
 
@@ -1410,16 +1465,12 @@ struct EditorView: View {
                    // one before the first) — same as the notepad app.
                    onPullNext: { vm.nextPageOrCreate() },
                    onPullPrevious: { vm.previousPageOrCreate() },
-                   onTwoFingerTap: { if vm.canUndo { vm.undo() } },
-                   onThreeFingerTap: { if vm.canRedo { vm.redo() } },
-                   onPencilAction: { vm.togglePencilEraser() },
-                   onPencilDoubleTap: {
-                       switch PenFeelStore.current.pencilDoubleTap {
-                       case .undo: if vm.canUndo { vm.undo() }
-                       case .eraser: vm.togglePencilEraser()
-                       case .off: break
-                       }
-                   },
+                   onTwoFingerTap: { performShortcut(PenFeelStore.current.twoFingerTap) },
+                   onThreeFingerTap: { performShortcut(PenFeelStore.current.threeFingerTap) },
+                   onFourFingerTap: { performShortcut(PenFeelStore.current.fourFingerTap) },
+                   onFingerDoubleTap: { performShortcut(PenFeelStore.current.doubleTap) },
+                   onPencilAction: { performShortcut(PenFeelStore.current.squeeze) },
+                   onPencilDoubleTap: { performShortcut(PenFeelStore.current.pencilDoubleTap) },
                    onViewportChange: { zoom, offset in
                        guard vm.document.pages[vm.currentPage].id == pageID else { return }
                        canvasZoom = zoom
@@ -1647,6 +1698,15 @@ struct SymmetryGuides: View {
     var body: some View {
         Canvas { ctx, _ in
             var path = Path()
+            if mode.sectors > 0 {
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let radius = hypot(center.x, center.y)
+                for i in 0..<mode.sectors {
+                    let angle = 2 * CGFloat.pi * CGFloat(i) / CGFloat(mode.sectors)
+                    path.move(to: center)
+                    path.addLine(to: CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
+                }
+            }
             if mode == .vertical || mode == .quad {
                 path.move(to: CGPoint(x: size.width / 2, y: 0))
                 path.addLine(to: CGPoint(x: size.width / 2, y: size.height))

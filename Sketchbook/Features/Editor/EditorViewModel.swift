@@ -108,6 +108,13 @@ final class EditorViewModel: ObservableObject {
     }
     @Published var isRulerActive = false
     @Published var symmetry: SymmetryMode = .off
+    @Published var guideLayout = GuideLayout()
+    @Published var drawingAssistEnabled = false
+
+    private var assist: DrawingAssist? {
+        guard drawingAssistEnabled, perspective != .off, toolMode == .draw else { return nil }
+        return DrawingAssist(guide: perspective, layout: guideLayout, size: document.canvasSize)
+    }
     @Published var perspective: PerspectiveGuide = .off
     /// Palm rejection: when true, only Apple Pencil input draws (finger/palm ignored).
     /// Driven by the "Finger Drawing" setting (off → pencil-only → palm rejected).
@@ -457,14 +464,16 @@ final class EditorViewModel: ObservableObject {
         let settings = activeBrushSettings
         let effects = solid ? [] : settings.effects(for: brush)
         let dynamics = settings.dynamics(for: brush)
-        let snapOn = shapeSnapEnabled
+        let guide = assist
+        let snapOn = shapeSnapEnabled && guide == nil
         let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
-        if effects.isEmpty && !snapOn && factor == 1 { return nil }
+        if guide == nil && effects.isEmpty && !snapOn && factor == 1 { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
             var snapped: ShapeRecognizer.Kind?
             for original in strokes {
-                let stroke = factor > 1 ? original.broadened(by: factor) : original
+                let adjusted = guide?.project(original) ?? original
+                let stroke = factor > 1 ? adjusted.broadened(by: factor) : adjusted
                 if snapOn,
                    StrokeProcessing.endHoldDuration(stroke, toolUp: toolUp) >= StrokeProcessing.snapHoldDuration,
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
@@ -491,7 +500,7 @@ final class EditorViewModel: ObservableObject {
                     self?.showToast("Shape Snap: \(kind.title)")
                 }
             }
-            if snapped == nil && effects.isEmpty && factor == 1 { return nil }
+            if guide == nil && snapped == nil && effects.isEmpty && factor == 1 { return nil }
             if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             return out
         }
@@ -512,11 +521,12 @@ final class EditorViewModel: ObservableObject {
         let settings = activeBrushSettings
         let effects = solid ? [] : settings.effects(for: brush)
         let dynamics = settings.dynamics(for: brush)
-        let snapOn = shapeSnapEnabled
+        let guide = assist
+        let snapOn = shapeSnapEnabled && guide == nil
         let ink = PKInk(tool.inkType, color: tool.color)
         let native = ink.keepsNativePoints
         let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
-        let direct = effects.isEmpty && factor == 1
+        let direct = guide == nil && effects.isEmpty && factor == 1
         let replacing = effects.contains(where: \.replacesLine)
         // A brush eraser always needs the overlay: its preview reveals what
         // lies beneath the stroke (PencilKit's own ink is hidden).
@@ -531,10 +541,11 @@ final class EditorViewModel: ObservableObject {
         }
 
         // PencilKit's ink stays visible unless the app redraws the whole line.
-        let hides = erasing || factor > 1 || (!direct && (!native || replacing))
+        let hides = guide != nil || erasing || factor > 1 || (!direct && (!native || replacing))
         return LiveStrokePipeline(hidesInk: hides) { [weak self] samples, now, date, final in
-            let sampled = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
+            let input = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
                                                feel: PenFeelStore.current)
+            let sampled = guide?.project(input) ?? input
             let raw = factor > 1 ? sampled.broadened(by: factor, respondToPressure: native || brush.drawsDirect) : sampled
             let seed = StrokeRandom.seed(for: samples.first?.location ?? .zero)
             return StrokeRandom.seeded(seed) {
@@ -549,6 +560,10 @@ final class EditorViewModel: ObservableObject {
                     }
                     let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
                     return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
+                }
+                if guide != nil && (solid || brush.drawsDirect || native) {
+                    let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
+                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
                 }
                 if (factor > 1 || settings.hasTexture) && !solid && (brush.drawsDirect || native) {
                     let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])

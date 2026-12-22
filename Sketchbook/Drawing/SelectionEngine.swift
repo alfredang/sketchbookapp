@@ -244,14 +244,18 @@ enum SelectionEngine {
             copy.transform = stroke.transform.concatenating(h.affine)
             return copy
         }
+        return remapped(stroke, map: h.apply)
+    }
+
+    static func remapped(_ stroke: PKStroke, map: (CGPoint) -> CGPoint) -> PKStroke {
         let t = stroke.transform
         let src = stroke.path.interpolatedPoints(by: .distance(3)).map { $0 }
         guard !src.isEmpty else { return stroke }
         let pts: [PKStrokePoint] = src.map { p in
             let loc = p.location.applying(t)
-            let q = h.apply(loc)
+            let q = map(loc)
             // Local scale from the Jacobian (finite differences).
-            let qx = h.apply(CGPoint(x: loc.x + 1, y: loc.y)), qy = h.apply(CGPoint(x: loc.x, y: loc.y + 1))
+            let qx = map(CGPoint(x: loc.x + 1, y: loc.y)), qy = map(CGPoint(x: loc.x, y: loc.y + 1))
             let det = abs((qx.x - q.x) * (qy.y - q.y) - (qx.y - q.y) * (qy.x - q.x))
             let k = max(0.2, min(sqrt(det) * sqrt(abs(t.a * t.d - t.b * t.c)), 5))
             return PKStrokePoint(location: q, timeOffset: p.timeOffset,

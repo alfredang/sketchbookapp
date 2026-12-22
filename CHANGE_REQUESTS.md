@@ -96,6 +96,19 @@ These changes need an iOS build and device checks.
 - [ ] (#83) Search Layers for a layer inside a collapsed group. Select it and clear the search. Check group state and stacking order.
 - [ ] (#84) Isolate a visible layer, switch layers and use Show all. Check that fill boundaries and the eyedropper follow isolation, saved visibility stays unchanged and exports include the usual visible layers.
 
+## Phase 3 — Editing and usability
+
+- [ ] (#85) Open QuickMenu from Actions or press ⌘K. Edit all six slots, relaunch and verify the shortcuts. Check outside tap and Close.
+- [ ] (#86) In Pressure and Smoothing → Gestures, assign finger taps, Pencil double-tap and squeeze. Verify an older installation keeps its existing settings. One-finger double-tap requires Finger Drawing off.
+- [ ] (#87) Select strokes or transform a whole layer, then tap Mesh Warp before making any other transform. Drag the nine handles, reset, cancel and apply. Check undo, image edges and stroke alignment. Editable text, partially erased strokes and layers with masks are restricted to protect their contents.
+- [ ] (#88) Turn on the target button in the selection bar and move a selection near canvas edges and centres. Check the orange guides at several zoom levels. This control applies to moves.
+- [ ] (#89) Choose a drawing guide and enable Drawing Assist in Guides & Effects. Try line brushes, adjusted vanishing points, isometric and grid guides. Shape Snap pauses during assisted drawing. Particle stamps keep their own path.
+- [ ] (#90) Choose 8-, 12- or 16-way radial symmetry on a rectangular canvas. Verify the total number of strokes including the original. Undo them as a group.
+- [ ] (#91) Use a four-finger tap on the drawing canvas or Actions → Full screen. Check the exit button, zoom, panels and the floating reference after returning.
+- [ ] (#92) Use Actions → Customise tools to reorder the six painting controls. Check both iPad and compact layouts after relaunch.
+- [ ] (#93) Add letter and line spacing, then try positive and negative curves on a single-line title. Move, rotate, reopen and edit the text. Check accented characters, emoji and right-to-left text.
+- [ ] (#94) Check the eight external keyboard shortcuts listed under Customise tools, including undo and redo while editing a text field.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at 1%, 50% and 100% (approximately the original sizes 1, 30 and 60) with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

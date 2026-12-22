@@ -1,4 +1,5 @@
 import PencilKit
+import CoreText
 import SwiftUI
 
 /// 1.8 studio features on the editor model: Alpha Lock baking, recent
@@ -182,11 +183,80 @@ enum TextRenderer {
     static func attributes(_ info: TextLayerInfo) -> [NSAttributedString.Key: Any] {
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        return [.font: font(info), .foregroundColor: UIColor(hex: info.colorHex), .paragraphStyle: para]
+        para.lineSpacing = CGFloat(info.lineSpacing ?? 0)
+        var result: [NSAttributedString.Key: Any] = [
+            .font: font(info), .foregroundColor: UIColor(hex: info.colorHex), .paragraphStyle: para
+        ]
+        if let spacing = info.letterSpacing, spacing != 0 { result[.kern] = spacing }
+        return result
+    }
+
+    // A single shaped line preserves ligatures and font fallback. Use each
+    // glyph's advance to place its centre on the arc, then rotate to the tangent.
+    private struct Arc {
+        let line: CTLine
+        let angle: CGFloat
+        let radius: CGFloat
+        let width: CGFloat
+        let rise: CGFloat
+        let height: CGFloat
+        let scale: CGFloat
+
+        init?(_ info: TextLayerInfo, canvasSize: CGSize) {
+            let degrees = min(180, max(-180, info.curveDegrees ?? 0))
+            guard abs(degrees) >= 1, !info.string.contains(where: \.isNewline) else { return nil }
+            let text = NSAttributedString(string: info.string, attributes: TextRenderer.attributes(info))
+            let shaped = CTLineCreateWithAttributedString(text)
+            let length = CGFloat(CTLineGetTypographicBounds(shaped, nil, nil, nil))
+            guard length > 0 else { return nil }
+            line = shaped
+            width = length
+            angle = CGFloat(degrees) * .pi / 180
+            radius = length / angle
+            rise = radius * (1 - cos(angle / 2))
+            height = TextRenderer.font(info).lineHeight
+            let span = 2 * radius * sin(angle / 2) + height
+            scale = min(1, canvasSize.width * 0.95 / span)
+        }
+
+        var bounds: CGSize {
+            CGSize(width: (2 * radius * sin(angle / 2) + height) * scale,
+                   height: (abs(rise) + height) * scale)
+        }
+
+        func draw(_ ctx: CGContext, center: CGPoint) {
+            ctx.saveGState()
+            defer { ctx.restoreGState() }
+            ctx.translateBy(x: center.x, y: center.y)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.textMatrix = .identity
+            guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return }
+            for run in runs {
+                let count = CTRunGetGlyphCount(run)
+                guard count > 0 else { continue }
+                var positions = [CGPoint](repeating: .zero, count: count)
+                var advances = [CGSize](repeating: .zero, count: count)
+                let all = CFRange(location: 0, length: count)
+                CTRunGetPositions(run, all, &positions)
+                CTRunGetAdvances(run, all, &advances)
+                for i in 0..<count {
+                    let x = positions[i].x + advances[i].width / 2
+                    let theta = (x / width - 0.5) * angle
+                    ctx.saveGState()
+                    ctx.translateBy(x: radius * sin(theta), y: radius * (1 - cos(theta)) - rise / 2)
+                    ctx.rotate(by: theta)
+                    ctx.scaleBy(x: 1, y: -1)
+                    ctx.textPosition = CGPoint(x: -x, y: -height * 0.3)
+                    CTRunDraw(run, ctx, CFRange(location: i, length: 1))
+                    ctx.restoreGState()
+                }
+            }
+        }
     }
 
     /// Size of the rendered text block (canvas points).
     static func blockSize(_ info: TextLayerInfo, canvasSize: CGSize) -> CGSize {
+        if let arc = Arc(info, canvasSize: canvasSize) { return arc.bounds }
         let str = NSAttributedString(string: info.string, attributes: attributes(info))
         let r = str.boundingRect(with: CGSize(width: canvasSize.width * 0.95, height: .greatestFiniteMagnitude),
                                  options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
@@ -203,6 +273,10 @@ enum TextRenderer {
             context.cgContext.translateBy(x: info.centerX, y: info.centerY)
             context.cgContext.rotate(by: CGFloat(info.rotation ?? 0))
             context.cgContext.translateBy(x: -info.centerX, y: -info.centerY)
+            if let arc = Arc(info, canvasSize: canvasSize) {
+                arc.draw(context.cgContext, center: info.center)
+                return
+            }
             NSAttributedString(string: info.string, attributes: attributes(info))
                 .draw(with: CGRect(origin: origin, size: block),
                       options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)

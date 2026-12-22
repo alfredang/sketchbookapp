@@ -15,6 +15,9 @@ struct TextLayerSheet: View {
     @State private var fontName = "System"
     @State private var size: Double = 120
     @State private var bold = false
+    @State private var letterSpacing = 0.0
+    @State private var lineSpacing = 0.0
+    @State private var curve = 0.0
     @State private var color: Color = .black
 
     var body: some View {
@@ -43,11 +46,20 @@ struct TextLayerSheet: View {
                     ColorPicker("Colour", selection: $color, supportsOpacity: false)
                         .accessibilityLabel("Text colour")
                 }
+                Section("Layout") {
+                    layoutSlider("Letter spacing", $letterSpacing, -10...60, "pt")
+                    layoutSlider("Line spacing", $lineSpacing, 0...120, "pt")
+                    if text.contains(where: \.isNewline) {
+                        Text("Curved text is available for single-line titles.").font(.caption)
+                    } else {
+                        layoutSlider("Curve", $curve, -180...180, "°")
+                    }
+                    Button("Reset layout") { letterSpacing = 0; lineSpacing = 0; curve = 0 }
+                }
                 Section("Preview") {
-                    Text(text.isEmpty ? "Aa" : text)
-                        .font(previewFont)
-                        .foregroundStyle(color)
-                        .frame(maxWidth: .infinity, minHeight: 60)
+                    Image(uiImage: previewImage)
+                        .resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 180)
                         .background(Color(hex: vm.document.backgroundHex))
                 }
             }
@@ -65,10 +77,28 @@ struct TextLayerSheet: View {
         }
     }
 
-    private var previewFont: Font {
-        var info = makeInfo(center: .zero)
-        info.size = min(size, 48)
-        return Font(TextRenderer.font(info))
+    private func layoutSlider(_ name: String, _ value: Binding<Double>,
+                              _ range: ClosedRange<Double>, _ unit: String) -> some View {
+        VStack {
+            HStack {
+                Text(name)
+                Spacer()
+                Text("\(Int(value.wrappedValue)) \(unit)").monospacedDigit()
+            }
+            Slider(value: value, in: range, step: 1).accessibilityLabel(name)
+        }
+    }
+
+    private var previewImage: UIImage {
+        let canvasWidth = max(1, Double(vm.document.canvasSize.width))
+        let factor = min(56 / max(size, 1), 800 / canvasWidth)
+        let width = CGFloat(max(1, canvasWidth * factor))
+        var info = makeInfo(center: CGPoint(x: width / 2, y: 160))
+        if info.string.isEmpty { info.string = "Aa" }
+        info.size *= factor
+        info.letterSpacing = letterSpacing * factor
+        info.lineSpacing = lineSpacing * factor
+        return TextRenderer.render(info, canvasSize: CGSize(width: width, height: 320))
     }
 
     private func load() {
@@ -77,6 +107,9 @@ struct TextLayerSheet: View {
             fontName = info.fontName
             size = info.size
             bold = info.bold
+            letterSpacing = info.letterSpacing ?? 0
+            lineSpacing = info.lineSpacing ?? 0
+            curve = info.curveDegrees ?? 0
             color = Color(hex: info.colorHex)
         } else {
             color = vm.color
@@ -86,7 +119,9 @@ struct TextLayerSheet: View {
 
     private func makeInfo(center: CGPoint) -> TextLayerInfo {
         TextLayerInfo(string: text, fontName: fontName, size: size, colorHex: UIColor(color).hexString,
-                      bold: bold, centerX: center.x, centerY: center.y)
+                      bold: bold, centerX: center.x, centerY: center.y,
+                      letterSpacing: letterSpacing, lineSpacing: lineSpacing,
+                      curveDegrees: text.contains(where: \.isNewline) ? 0 : curve)
     }
 
     private func commit() {

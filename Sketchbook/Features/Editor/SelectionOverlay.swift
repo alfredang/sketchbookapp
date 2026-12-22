@@ -15,6 +15,8 @@ struct SelectionOverlay: View {
     @State private var drag: Drag?
     @State private var region: [CGPoint] = []
     @State private var start: SelectionSession?
+    @AppStorage("editor.transformSnap") private var snapping = false
+    @State private var guides: TransformSnap?
     @State private var rotateStartAngle: CGFloat = 0
 
     private let handleSize: CGFloat = 24
@@ -49,6 +51,23 @@ struct SelectionOverlay: View {
                 if vm.transformMode != .distort && s.quad == nil {
                     rotateHandle(q)
                 }
+            }
+
+            if let guides {
+                Path { path in
+                    if let x = guides.vertical {
+                        let dx = x * eff - off.x
+                        path.move(to: CGPoint(x: dx, y: 0))
+                        path.addLine(to: CGPoint(x: dx, y: disp.height))
+                    }
+                    if let y = guides.horizontal {
+                        let dy = y * eff - off.y
+                        path.move(to: CGPoint(x: 0, y: dy))
+                        path.addLine(to: CGPoint(x: disp.width, y: dy))
+                    }
+                }
+                .stroke(Color.orange, lineWidth: 2)
+                .allowsHitTesting(false)
             }
 
             if !region.isEmpty {
@@ -144,7 +163,11 @@ struct SelectionOverlay: View {
                 switch drag {
                 case .move:
                     guard let s0 = start else { return }
-                    let d = CGVector(dx: v.translation.width / eff, dy: v.translation.height / eff)
+                    let movement = CGVector(dx: v.translation.width / eff, dy: v.translation.height / eff)
+                    let snap = snapping ? TransformSnap(corners: s0.corners, drag: movement,
+                                                       canvas: vm.document.canvasSize, zoom: eff) : nil
+                    guides = snap
+                    let d = snap?.delta ?? movement
                     if let q = s0.quad {
                         vm.selection?.quad = q.map { CGPoint(x: $0.x + d.dx, y: $0.y + d.dy) }
                     } else {
@@ -166,6 +189,7 @@ struct SelectionOverlay: View {
                     if moved > 8 { vm.selectRegion(points: region) }
                 }
                 drag = nil
+                guides = nil
                 region = []
                 start = nil
             }
@@ -248,6 +272,8 @@ struct SelectionOverlay: View {
 /// Floating bar for the Select tool: region shape, Invert, and — with a
 /// selection — transform mode, Flip, Rotate 45°, Duplicate, Delete, Done.
 struct SelectionBar: View {
+    @State private var showWarp = false
+    @AppStorage("editor.transformSnap") private var snapping = false
     @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
 
@@ -261,6 +287,11 @@ struct SelectionBar: View {
                 barButton("circle.lefthalf.striped.horizontal.inverse", "Invert selection") { vm.invertSelection() }
                 if let s = vm.selection {
                     Divider().frame(height: 22)
+                    barButton("square.grid.3x3", "Mesh Warp") {
+                        if let issue = vm.warpUnavailable(s) { vm.showToast(issue) }
+                        else { showWarp = true }
+                    }
+                    barButton("scope", "Snap to canvas centre and edges", selected: snapping) { snapping.toggle() }
                     ForEach(TransformMode.allCases) { mode in
                         barButton(mode.systemImage, mode.title, selected: vm.transformMode == mode) {
                             vm.transformMode = mode
@@ -297,6 +328,11 @@ struct SelectionBar: View {
         .overlay(Capsule().stroke(Theme.ink.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .confirmDeletion($deletion)
+        .sheet(isPresented: $showWarp) {
+            if let selected = vm.selection {
+                MeshWarpSheet(image: selected.preview) { grid in vm.applyWarp(grid) }
+            }
+        }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 8)
         .padding(.top, 10)

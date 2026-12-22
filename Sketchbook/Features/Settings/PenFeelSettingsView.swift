@@ -7,6 +7,12 @@ import SwiftUI
 struct PenFeelSettingsView: View {
     @State private var feel = PenFeelStore.current
 
+    private func gesturePicker(_ name: String, _ value: Binding<PencilTapAction>) -> some View {
+        Picker(name, selection: value) {
+            ForEach(PencilTapAction.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -38,7 +44,14 @@ struct PenFeelSettingsView: View {
             }
 
             Section {
-                Toggle("Two-finger tap or one-finger double-tap to undo, three-finger tap to redo", isOn: $feel.touchUndoGestures)
+                Toggle("Finger shortcuts", isOn: $feel.touchUndoGestures)
+                if feel.touchUndoGestures {
+                    gesturePicker("One-finger double-tap", $feel.doubleTap)
+                    gesturePicker("Two-finger tap", $feel.twoFingerTap)
+                    gesturePicker("Three-finger tap", $feel.threeFingerTap)
+                    gesturePicker("Four-finger tap", $feel.fourFingerTap)
+                }
+                gesturePicker("Apple Pencil squeeze", $feel.squeeze)
                 Picker("Apple Pencil double-tap", selection: $feel.pencilDoubleTap) {
                     ForEach(PencilTapAction.allCases) { Text($0.title).tag($0) }
                 }
@@ -46,7 +59,7 @@ struct PenFeelSettingsView: View {
             } header: {
                 Text("Gestures")
             } footer: {
-                Text("One-finger double-tap undoes while Finger Drawing is off. Squeezing Apple Pencil Pro switches to the eraser.")
+                Text("One-finger double-tap works when Finger Drawing is off. Pencil shortcuts require a supported Apple Pencil.")
             }
 
             Section {
