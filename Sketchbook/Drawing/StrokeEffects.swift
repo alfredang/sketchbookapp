@@ -6,6 +6,8 @@ import UIKit
 /// stroke into several real `PKStroke`s (halo, bristle strands, particles …),
 /// so the result stays vector ink — undo, lasso and the eraser all still work.
 enum StrokeEffect {
+    /// User-selected grain and second tip, evaluated once per original path.
+    case texture(BrushSettings)
     /// Soft translucent halo under the line; `core` adds a hot white centre.
     case glow(spread: CGFloat, core: Bool)
     /// Replace the line with `count` thin parallel strands (bristles, rails).
@@ -30,7 +32,7 @@ extension StrokeEffect {
     /// The effect replaces the drawn line rather than adding to it.
     var replacesLine: Bool {
         switch self {
-        case .strands, .dashed, .rainbow, .jagged: return true
+        case .strands, .dashed, .rainbow, .jagged, .texture: return true
         case .glow, .sketchy, .outline, .shadow, .sprinkle: return false
         }
     }
@@ -39,6 +41,10 @@ extension StrokeEffect {
 enum StrokeEffects {
 
     static func apply(_ effects: [StrokeEffect], to strokes: [PKStroke]) -> [PKStroke] {
+        if case let .texture(settings)? = effects.last {
+            let base = apply(Array(effects.dropLast()), to: strokes)
+            return textured(base, originals: strokes, settings: settings)
+        }
         // Particle trails are computed ONCE from the original line (not once
         // per glow/strand copy) and laid on top of the transformed ink.
         var particles: [PKStroke] = []
@@ -156,9 +162,54 @@ enum StrokeEffects {
             if let last = pts.last { moved.append(last) }
             return [rebuild(stroke, moved, color: color, ink: stroke.ink.inkType, widthScale: 1)]
 
-        case .sprinkle:
+        case .sprinkle, .texture:
             return [stroke]   // handled once in apply(_:to:)
         }
+    }
+
+    /// Fade the base ink as the textured ink takes over. Generate at most
+    /// two additional paths even when the base has many bristle strands.
+    private static func textured(_ base: [PKStroke], originals: [PKStroke], settings: BrushSettings) -> [PKStroke] {
+        let amount = settings.grain == nil ? 0 : CGFloat(min(max(settings.grainAmount ?? 0.5, 0), 1))
+        var output = base
+        if amount > 0 {
+            output = base.map { stroke in
+                let color = stroke.ink.color.multiplyingAlpha(1 - amount * 0.9)
+                return PKStroke(ink: PKInk(stroke.ink.inkType, color: color), path: stroke.path,
+                                transform: stroke.transform, mask: stroke.mask)
+            }
+        }
+        for original in originals {
+            let points = samples(original)
+            guard points.count >= 2 else {
+                if amount > 0 { output.append(original) }
+                continue
+            }
+            let color = original.ink.color
+            if amount > 0 {
+                let ink: PKInkingTool.InkType = settings.grain == .coarse ? .crayon : .pencil
+                output.append(rebuild(original, points, color: color.multiplyingAlpha(amount), ink: ink, widthScale: 1))
+            }
+            if let tip = settings.secondTip {
+                let ink: PKInkingTool.InkType
+                switch tip {
+                case .pen: ink = .pen
+                case .marker: ink = .marker
+                case .pencil: ink = .pencil
+                case .crayon: ink = .crayon
+                case .watercolor: ink = .watercolor
+                }
+                let distance = CGFloat(min(max(settings.tipOffset ?? 0.5, -1), 1))
+                let width = CGFloat(min(max(settings.tipWidth ?? 0.5, 0.1), 1.5))
+                let normals = normalsOf(points)
+                let shifted = points.enumerated().map { i, p -> PKStrokePoint in
+                    let d = distance * max(p.size.width, p.size.height)
+                    return offset(p, by: CGVector(dx: normals[i].dx * d, dy: normals[i].dy * d))
+                }
+                output.append(rebuild(original, shifted, color: color, ink: ink, widthScale: width))
+            }
+        }
+        return output
     }
 
     // MARK: - Path helpers

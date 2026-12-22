@@ -39,7 +39,7 @@ extension EditorViewModel {
     /// canvas size: the brush eraser's preview shows it through the stroke.
     /// Cached by content, so consecutive strokes on one layer are free.
     func eraseBackdrop() -> UIImage {
-        let below = Array(document.resolvedLayers.prefix(max(activeIndex, 0)))
+        let below: [Layer] = isolateActiveLayer ? [] : Array(document.resolvedLayers.prefix(max(activeIndex, 0)))
         var h = Hasher()
         h.combine(document.backgroundHex)
         h.combine(String(describing: document.template))

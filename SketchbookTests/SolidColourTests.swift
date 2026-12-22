@@ -4,6 +4,33 @@ import SwiftUI
 @testable import Sketchbook
 
 final class SolidColourTests: XCTestCase {
+    func testLandscapeBrushCoverageAndStamps() throws {
+        let set = try XCTUnwrap(StudioBrushSet.all.first { $0.id == "landscape" })
+        XCTAssertEqual(set.brushes.count, 5)
+        XCTAssertEqual(Set(BrushType.allCases.map(\.id)).count, BrushType.allCases.count)
+        let a4 = CGSize(width: 3508, height: 2480)
+        for brush in set.brushes {
+            XCTAssertEqual(BrushType(rawValue: brush.id), brush)
+            let settings = BrushSettings.defaults(for: brush)
+            XCTAssertEqual(brush.canvasBoost(30, settings: settings, size: a4), 1)
+            XCTAssertGreaterThan(brush.canvasBoost(60, settings: settings, size: a4), 1)
+            if let style = brush.stampStyle(settings) {
+                let particles = StampEngine.scatter(style, from: nil, to: .zero, brushSize: 30, color: .black)
+                XCTAssertFalse(StampEngine.strokes(for: particles).isEmpty)
+            } else {
+                XCTAssertGreaterThan(brush.broadScale(60, settings: settings, canvasSize: a4),
+                                     brush.broadScale(60, settings: settings))
+            }
+        }
+    }
+
+    func testBlurScaleUsesShortEdge() {
+        XCTAssertEqual(AdjustmentEngine.blurLimit(for: CGSize(width: 3508, height: 2480)), 248)
+        XCTAssertEqual(AdjustmentEngine.blurLimit(for: CGSize(width: 2480, height: 3508)), 248)
+        XCTAssertEqual(AdjustmentEngine.blurLimit(for: CGSize(width: 256, height: 256)), 40)
+        XCTAssertEqual(AdjustmentEngine.blurLimit(for: CGSize(width: 6000, height: 6000)), 500)
+    }
+
     /// Off by default: strokes keep pressure and never change on lift.
     func testDefaultOffAndSavedOptIn() throws {
         var settings = BrushSettings()

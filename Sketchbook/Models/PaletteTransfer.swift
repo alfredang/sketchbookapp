@@ -107,7 +107,9 @@ enum PaletteTransfer {
             if let id = entry["hash"] as? String, let name = entry["iccName"] as? String,
                let profile = namedProfile(name) { byID[id] = profile }
         }
-        for slot in slots where !(slot is NSNull) {
+        var positions: [Int] = []
+        for (position, slot) in slots.enumerated() where !(slot is NSNull) {
+            positions.append(position)
             guard let item = slot as? [String: Any] else { throw Failure.format }
             let color: UIColor
             if let h = item["hue"] as? Double, let s = item["saturation"] as? Double,
@@ -133,7 +135,7 @@ enum PaletteTransfer {
             colors.append(color.hexString)
         }
         guard !colors.isEmpty else { throw Failure.empty }
-        return ColorPalette(name: name.isEmpty ? fallback : name, colors: colors, profiles: profiles)
+        return ColorPalette(name: name.isEmpty ? fallback : name, colors: colors, profiles: profiles, positions: positions)
     }
 
     private static func namedProfile(_ name: String) -> RGBProfile? {
@@ -149,7 +151,9 @@ enum PaletteTransfer {
         var slots: [Any] = []
         var embedded: [[String: String]] = []
         var ids: [RGBProfile: String] = [:]
-        for (index, hex) in palette.colors.enumerated() {
+        for slot in palette.slots(keepingGaps: true) {
+            guard let index = slot else { slots.append(NSNull()); continue }
+            let hex = palette.colors[index]
             let profile = palette.profile(at: index)
             if ids[profile] == nil, let bytes = profile.space.copyICCData() {
                 let data = bytes as Data

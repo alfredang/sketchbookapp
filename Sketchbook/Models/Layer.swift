@@ -44,12 +44,14 @@ struct Layer: Identifiable, Codable, Equatable {
     var imageModifiedAt: Date?
     // Absent in older documents. Strokes and imageData remain the editable source.
     var effects: [SketchFilter]?
-    var hasEffects: Bool { effects?.isEmpty == false }
+    var edits: LayerEdits?
+    var hasEffects: Bool { effects?.isEmpty == false || edits?.active == true }
 
     func applyingEffects(to source: UIImage) -> UIImage {
-        (effects ?? []).reduce(source) { image, effect in
+        let filtered = (effects ?? []).reduce(source) { image, effect in
             autoreleasepool { FilterEngine.apply(effect, to: image) }
         }
+        return edits?.rendered(filtered) ?? filtered
     }
 
     var blend: LayerBlendMode { blendMode ?? .normal }

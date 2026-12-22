@@ -82,6 +82,21 @@ struct ColorPalette: Codable, Identifiable, Equatable {
     var colors: [String]
     // Absent on legacy and built-in palettes. Indices track non-empty swatches.
     var profiles: [RGBProfile]? = nil
+    // Sparse source positions are independent of the compact colour and profile arrays.
+    var positions: [Int]? = nil
+    var labels: [String]? = nil
+
+    func slots(keepingGaps: Bool) -> [Int?] {
+        let compact = colors.indices.map { Optional($0) }
+        guard keepingGaps, let positions, positions.count == colors.count,
+              let last = positions.last, last >= 0, last < 4096 else { return compact }
+        var result = [Int?](repeating: nil, count: last + 1)
+        for (index, position) in positions.enumerated() {
+            guard result.indices.contains(position), result[position] == nil else { return compact }
+            result[position] = index
+        }
+        return result
+    }
 
     func profile(at index: Int) -> RGBProfile {
         guard let profiles, profiles.indices.contains(index) else { return .sRGB }
@@ -95,12 +110,17 @@ struct ColorPalette: Codable, Identifiable, Equatable {
     mutating func append(_ hex: String, profile: RGBProfile) {
         guard !colors.indices.contains(where: { colors[$0] == hex && self.profile(at: $0) == profile }) else { return }
         if profiles == nil && profile != .sRGB { profiles = Array(repeating: .sRGB, count: colors.count) }
+        let next = (positions?.last ?? -1) + 1
+        positions?.append(next)
         profiles?.append(profile)
+        labels?.append("")
         colors.append(hex)
     }
 
     mutating func remove(at index: Int) {
         colors.remove(at: index)
+        if labels?.indices.contains(index) == true { labels?.remove(at: index) }
+        if positions?.indices.contains(index) == true { positions?.remove(at: index) }
         if profiles?.indices.contains(index) == true { profiles?.remove(at: index) }
     }
 }
@@ -153,7 +173,7 @@ final class PaletteStore: ObservableObject {
             name = "\(base) \(suffix)"
             suffix += 1
         }
-        palettes.insert(ColorPalette(name: name, colors: palette.colors, profiles: palette.profiles), at: 0)
+        palettes.insert(ColorPalette(name: name, colors: palette.colors, profiles: palette.profiles, positions: palette.positions, labels: palette.labels), at: 0)
     }
 }
 
@@ -184,6 +204,9 @@ struct ColorPanel: View {
     @State private var renameID: UUID?
     @State private var renamingPalette = false
     @State private var paletteName = ""
+    @State private var editingSwatch: PaletteSwatchTarget?
+    @State private var comparingSwatch: PaletteSwatchTarget?
+    @State private var swatchName = ""
     @AppStorage("colorPanelMode") private var modeRaw = ColorPanelMode.disc.rawValue
     @AppStorage("harmonyKind") private var harmonyRaw = HarmonyKind.complementary.rawValue
     @State private var hsba = HSBA(h: 0, s: 0, b: 0)
@@ -197,6 +220,8 @@ struct ColorPanel: View {
     @State private var paletteShare: SharePayload?
     @State private var paletteError: String?
     @State private var paletteBusy = false
+    @AppStorage("tenColumnPalette") private var tenColumns = true
+    private var columnCount: Int { tenColumns ? 10 : 7 }
     @AppStorage("discPalette") private var discPaletteKey = "Dreamy Island"
 
     private var mode: ColorPanelMode { ColorPanelMode(rawValue: modeRaw) ?? .disc }
@@ -421,10 +446,8 @@ struct ColorPanel: View {
             if selected.colors.isEmpty {
                 Text("Add colours in Palettes.").font(.caption)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(Array(selected.colors.enumerated()), id: \.offset) { index, hex in
-                    discSwatch(hex, label: "Swatch", source: selected.profile(at: index))
-                }
+            paletteGrid(selected, spacing: 2) { index in
+                discSwatch(selected.colors[index], label: "Swatch", source: selected.profile(at: index))
             }
         }
     }
@@ -701,6 +724,22 @@ struct ColorPanel: View {
 
     // MARK: - Palettes
 
+    private func paletteGrid<Cell: View>(_ palette: ColorPalette, spacing: CGFloat,
+                                          @ViewBuilder cell: @escaping (Int) -> Cell) -> some View {
+        let slots = palette.slots(keepingGaps: tenColumns)
+        let columns = Array(repeating: GridItem(.flexible(minimum: 1), spacing: spacing), count: columnCount)
+        return LazyVGrid(columns: columns, spacing: spacing) {
+            ForEach(slots.indices, id: \.self) { position in
+                if let index = slots[position] {
+                    cell(index)
+                } else {
+                    RoundedRectangle(cornerRadius: 3).fill(Theme.ink.opacity(0.07))
+                        .frame(height: 32).accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
     private var palettesMode: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -711,6 +750,12 @@ struct ColorPanel: View {
                 } label: { Label("New Palette", systemImage: "plus") .font(.subheadline) }
                 .accessibilityLabel("New palette")
             }
+            Picker("Palette layout", selection: $tenColumns) {
+                Text("7 columns").tag(false)
+                Text("10 columns").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("paletteColumns")
             HStack(spacing: 12) {
                 Button { importingPalette = true } label: {
                     Label("Import", systemImage: "folder")
@@ -722,6 +767,15 @@ struct ColorPanel: View {
             }
             .font(.subheadline)
             .disabled(paletteBusy)
+            Button {
+                guard let palette = ColorPalette.fromHexList(UIPasteboard.general.string ?? "") else {
+                    paletteError = "Copy one or more six-digit HEX colours, such as #53A09E, #ABE1D1. Use up to 4,096 colours."
+                    return
+                }
+                store.addCopy(palette)
+            } label: { Label("Paste HEX colours", systemImage: "doc.on.clipboard") }
+            Text("Hold a swatch to compare colours or name your own swatches.")
+                .font(.caption).foregroundStyle(Theme.mutedInk)
             Text("Import a .swatches file, ZIP, or folder containing Swatches.json. Choose an image to extract up to 14 colours.")
                 .font(.caption).foregroundStyle(Theme.mutedInk)
             if store.palettes.isEmpty {
@@ -754,6 +808,23 @@ struct ColorPanel: View {
                 return try PaletteTransfer.photo(data)
             }
         }
+        .sheet(item: $comparingSwatch) { target in
+            CompareSwatchView(original: vm.color,
+                               candidate: Color(uiColor: target.paint.withAlphaComponent(hsba.a)),
+                               profile: profile) { select(target.paint) }
+        }
+        .alert("Name swatch", isPresented: Binding(get: { editingSwatch != nil },
+            set: { if !$0 { editingSwatch = nil } }), presenting: editingSwatch) { target in
+            TextField("Swatch name", text: $swatchName)
+            Button("Save") {
+                if let i = store.palettes.firstIndex(where: { $0.id == target.id }),
+                   store.palettes[i].colors.indices.contains(target.index),
+                   store.palettes[i].colors[target.index] == target.hex {
+                    store.palettes[i].nameSwatch(at: target.index, swatchName)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in Text("Leave blank to remove the name for \(target.hex).") }
         .sheet(item: $paletteShare) { payload in
             ActivityShareSheet(items: [payload.url])
                 .onDisappear { try? FileManager.default.removeItem(at: payload.url.deletingLastPathComponent()) }
@@ -840,17 +911,28 @@ struct ColorPanel: View {
                 }
                 paletteMenu(palette)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
-                ForEach(Array(palette.colors.enumerated()), id: \.offset) { index, hex in
-                    let paint = palette.paint(at: index)
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(uiColor: paint))
-                        .frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
-                        .swatchTap("Swatch \(hex)") { select(paint) }
-                        .colourHighlight(profile.hex(paint) == profile.hex(UIColor(vm.color)),
-                                         shape: RoundedRectangle(cornerRadius: 7))
+            paletteGrid(palette, spacing: tenColumns ? 3 : 8) { index in
+                let hex = palette.colors[index]
+                let paint = palette.paint(at: index)
+                let name = palette.label(at: index)
+                let target = PaletteSwatchTarget(id: palette.id, index: index, hex: hex, label: name, paint: paint)
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(uiColor: paint))
+                    .frame(height: 32)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
+                    .swatchTap(name.isEmpty ? "Swatch \(hex)" : "\(name), \(hex)") { select(paint) }
+                    .help(name.isEmpty ? hex : name)
+                    .colourHighlight(profile.hex(paint) == profile.hex(UIColor(vm.color)),
+                                     shape: RoundedRectangle(cornerRadius: 7))
                     .contextMenu {
+                        Text(name.isEmpty ? hex : "\(name) · \(hex)")
+                        Button { comparingSwatch = target } label: {
+                            Label("Compare colours", systemImage: "rectangle.split.2x1")
+                        }
                         if editable {
+                            Button {
+                                swatchName = target.label
+                                editingSwatch = target
+                            } label: { Label("Name swatch", systemImage: "pencil") }
                             Button(role: .destructive) {
                                 deletion = DeletionPrompt("Remove \(hex) from “\(palette.name)”?", button: "Remove") {
                                     if let i = store.palettes.firstIndex(where: { $0.id == palette.id }),
@@ -862,7 +944,6 @@ struct ColorPanel: View {
                             } label: { Label("Remove Colour", systemImage: "minus.circle") }
                         }
                     }
-                }
             }
         }
         .padding(10)

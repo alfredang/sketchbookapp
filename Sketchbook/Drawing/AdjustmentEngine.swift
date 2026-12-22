@@ -228,6 +228,12 @@ struct AdjustmentParam: Identifiable {
 }
 
 enum AdjustmentEngine {
+    // The percentage scale spans up to a tenth of the shorter canvas side.
+    // Keep the original 40 px range available even for small documents.
+    static func blurLimit(for size: CGSize) -> Double {
+        min(500, max(40, Double(min(size.width, size.height)) / 10))
+    }
+
     private static let context = CIContext()
 
     /// Apply `adjustment` to `image` with the given parameter values (keys as

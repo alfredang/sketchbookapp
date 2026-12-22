@@ -8,7 +8,7 @@ import UIKit
 struct StampStyle {
     enum Shape: CaseIterable {
         case dot, sparkle, star6, star5, heart, ring, petal, leaf, flower,
-             blade, dash, cross, flake, square, triangle, drop
+             blade, dash, cross, flake, square, triangle, drop, ridge, puff
     }
 
     var shapes: [Shape]
@@ -35,6 +35,9 @@ struct StampStyle {
     var whiteMix: CGFloat = 0
     /// Lay particles on an even grid along the path (halftone, pixels).
     var regular = false
+
+    static let cloudBank = StampStyle(shapes: [.puff], spacing: 0.32, scatter: 0.48,
+        perBurst: 2...3, size: 0.48...1.42, alpha: 0.22...0.56, rotationJitter: 0, whiteMix: 0.24)
 
     /// The original Stardust sprinkle.
     static let stardust = StampStyle(shapes: [.dot, .sparkle, .star6], weights: [0.5, 0.35, 0.15])
@@ -171,6 +174,21 @@ enum StampEngine {
         let s = p.size
         var local: [CGPoint]
         switch p.shape {
+        case .ridge:
+            // Uneven, tapered notches leave broken edges on ridges and evergreen boughs.
+            local = [CGPoint(x: 0, y: -0.56 * s)]
+            for side: CGFloat in [1, -1] {
+                let tiers = side > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0]
+                for tier in tiers {
+                    let t = CGFloat(tier)
+                    let reach = (0.19 + t * 0.095) * s * side
+                    let y = (-0.24 + t * 0.21) * s
+                    let tip = CGPoint(x: reach, y: y)
+                    let notch = CGPoint(x: reach * 0.36, y: y - 0.06 * s)
+                    local += side > 0 ? [tip, notch] : [notch, tip]
+                }
+                if side > 0 { local.append(CGPoint(x: 0, y: 0.47 * s)) }
+            }
         case .star5:
             local = (0..<10).map { i in
                 let r = (i.isMultiple(of: 2) ? 0.5 : 0.2) * s
@@ -250,12 +268,22 @@ enum StampEngine {
         }
     }
 
+    private static let puffBands: [(CGFloat, CGFloat)] = [
+        (1, 0.06), (0.86, 0.13), (0.71, 0.22), (0.54, 0.27), (0.34, 0.24)
+    ]
+
     // MARK: - Bake to PencilKit strokes
 
     static func strokes(for particles: [StampParticle]) -> [PKStroke] {
         var strokes: [PKStroke] = []
         for p in particles {
             switch p.shape {
+            case .puff:
+                // Concentric translucent dabs use the same falloff for preview and baked ink.
+                for (diameter, opacity) in puffBands {
+                    strokes.append(solid(points: [p.center, p.center],
+                                         color: p.color.multiplyingAlpha(opacity), width: p.size * diameter))
+                }
             case .dot:
                 strokes.append(solid(points: [p.center, p.center],
                                                        color: p.color, width: p.size))
@@ -467,6 +495,12 @@ enum StampEngine {
         let c = CGPoint(x: p.center.x * scale, y: p.center.y * scale)
         let s = p.size * scale
         switch p.shape {
+        case .puff:
+            for (diameter, opacity) in puffBands {
+                let d = s * diameter
+                let rect = CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d)
+                ctx.fill(Path(ellipseIn: rect), with: .color(color.opacity(Double(opacity))))
+            }
         case .dot:
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - s / 2, y: c.y - s / 2, width: s, height: s)),
                      with: .color(color))

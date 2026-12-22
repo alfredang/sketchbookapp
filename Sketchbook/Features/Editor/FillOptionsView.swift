@@ -20,7 +20,17 @@ struct FillOptionsView: View {
                 ColorPicker("Fill Color", selection: $vm.color, supportsOpacity: true)
                     .font(.subheadline.weight(.semibold))
                 swatchRow(selected: vm.color) { vm.color = $0 }
-                hint("Tap a shape or an enclosed area to fill it.")
+                HStack {
+                    Text("Threshold")
+                    Spacer()
+                    Text(vm.fillThreshold, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                    Button("Reset") { vm.fillThreshold = 0.12 }
+                }
+                Slider(value: $vm.fillThreshold, in: 0...1, step: 0.01)
+                    .accessibilityLabel("Fill threshold")
+                Toggle("Continue after ColourDrop", isOn: $vm.continueFilling)
+                hint("Hold a colour drop still on the canvas, then drag left or right to adjust the threshold. Release to fill. Continue lets you tap more areas.")
             } else {
                 preview
                 if vm.fillGradientID == nil {
