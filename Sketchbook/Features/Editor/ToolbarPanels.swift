@@ -478,6 +478,7 @@ struct LayersPanel: View {
     var embedded = false
     @Environment(\.dismiss) private var dismiss
     @State private var batchTransform = false
+    @State private var layerQuery = ""
     @State private var renamingGroup: UUID?
     @State private var newGroupName = ""
     /// Drag and drop (1.12): the row being dragged and where it would land.
@@ -506,23 +507,38 @@ struct LayersPanel: View {
                 if vm.document.layers.count > 1 {
                     Button("Transform Multiple Layers…") { vm.commitPendingShape(); vm.commitSelection(); batchTransform = true }
                 }
+                Toggle("Isolate selected layer", isOn: $vm.isolateActiveLayer)
                 Section("Layers") {
-                    let rows = vm.layerTreeRows
-                    ForEach(rows) { row in
-                        treeRow(row)
-                            .background(GeometryReader { geo in
-                                Color.clear
-                                    .onAppear { rowHeights[row.id] = geo.size.height }
-                                    .onChange(of: geo.size.height) { _, h in rowHeights[row.id] = h }
-                            })
-                            .overlay { dropIndicator(row.id) }
-                            .onDrag {
-                                draggingRow = row.id
-                                return NSItemProvider(object: row.id as NSString)
+                    TextField("Search layers", text: $layerQuery)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .overlay(alignment: .trailing) {
+                            if !layerQuery.isEmpty {
+                                Button { layerQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.borderless).accessibilityLabel("Clear search")
                             }
-                            .onDrop(of: [.text], delegate: LayerRowDropDelegate(
-                                rowID: row.id, height: rowHeights[row.id] ?? 44, vm: vm,
-                                dragging: $draggingRow, target: $dropTarget))
+                        }
+                    let rows = vm.layerRows(matching: layerQuery)
+                    if rows.isEmpty { Text("No matching layers").foregroundStyle(.secondary) }
+                    ForEach(rows) { row in
+                        if !layerQuery.isEmpty {
+                            treeRow(row)
+                        } else {
+                            treeRow(row)
+                                .background(GeometryReader { geo in
+                                    Color.clear
+                                        .onAppear { rowHeights[row.id] = geo.size.height }
+                                        .onChange(of: geo.size.height) { _, h in rowHeights[row.id] = h }
+                                })
+                                .overlay { dropIndicator(row.id) }
+                                .onDrag {
+                                    draggingRow = row.id
+                                    return NSItemProvider(object: row.id as NSString)
+                                }
+                                .onDrop(of: [.text], delegate: LayerRowDropDelegate(
+                                    rowID: row.id, height: rowHeights[row.id] ?? 44, vm: vm,
+                                    dragging: $draggingRow, target: $dropTarget))
+                        }
                     }
                     .onDelete { offsets in
                         let doomed = offsets.compactMap { rows.indices.contains($0) ? rows[$0] : nil }
@@ -799,6 +815,16 @@ struct LayerRow: View {
                     if layer.isLocked {
                         Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.secondary)
                     }
+                    if let edits = layer.edits {
+                        if !edits.mask.isEmpty {
+                            Image(systemName: "circle.lefthalf.filled").accessibilityLabel("Layer mask")
+                                .opacity(edits.maskEnabled ? 1 : 0.4)
+                        }
+                        if edits.adjusted {
+                            Image(systemName: "slider.horizontal.3").accessibilityLabel("Colour adjustment")
+                                .opacity(edits.adjustmentEnabled ? 1 : 0.4)
+                        }
+                    }
                     if layer.isClipped == true {
                         Label("Clipped", systemImage: "arrow.turn.left.down")
                             .font(.caption2).foregroundStyle(Theme.secondary)
@@ -960,6 +986,14 @@ struct LayerOptionsSheet: View {
                                 .font(.subheadline.monospacedDigit())
                                 .frame(width: 44, alignment: .trailing)
                         }
+                    }
+                    Section("Editable effects") {
+                        NavigationLink {
+                            LayerEditsView(vm: vm, layer: layer)
+                        } label: {
+                            Label("Mask and colour adjustment", systemImage: "circle.lefthalf.filled")
+                        }
+                        .disabled(layer.isLocked || layer.isReference)
                     }
                     Section("Layer") {
                         Toggle("Alpha Lock", isOn: Binding(get: { layer.isAlphaLocked == true },

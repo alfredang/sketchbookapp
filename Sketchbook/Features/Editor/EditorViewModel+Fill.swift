@@ -38,12 +38,12 @@ extension EditorViewModel {
                                   from: dragTo == nil ? nil : point, to: dragTo, newShape: false)
             return
         }
-        let refs = document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
+        let refs = isolateActiveLayer ? [] : document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
-                                        includeBackground: false, scale: 1)
+                                        includeBackground: false, scale: 1, isolatedIndex: isolateActiveLayer ? activeIndex : nil)
             : LayerCompositor.renderLayers(refs, size: document.canvasSize)
-        guard let region = FloodFill.fillRegion(in: base, at: point, with: .black),
+        guard let region = FloodFill.fillRegion(in: base, at: point, with: .black, tolerance: CGFloat(fillThreshold), profile: document.colourProfile),
               let patch = GradientFill.patch(mask: region.image, bounds: region.bounds,
                                              stops: fillGradientStops, radial: fillStyle == .radial,
                                              from: point, to: dragTo) else { return }

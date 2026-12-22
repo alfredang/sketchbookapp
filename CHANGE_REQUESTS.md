@@ -83,6 +83,19 @@ These changes need an iOS build and device checks.
 - [ ] (#73) Draw on light and dark paper in Try brush. Check the scaled texture on lift, clear the pad and confirm the document and undo history are untouched.
 - [ ] (#74) First pass. Preview caching is bounded and interior smudge dabs skip clearing overwritten pixels. Profile large canvases on device before claiming a speed improvement.
 
+## Phase 2 — Layers and colours
+
+- [ ] (#75) Open Layer Options → Mask and colour adjustment. Hide and reveal areas on the preview, apply, undo, redo and reopen. Disable the mask to check the original. Masks use canvas coordinates and do not follow individual selection transforms.
+- [ ] (#76) First version. Adjust hue, saturation and brightness on one layer, toggle the adjustment, reset it and check an exported PNG. Separate adjustment layers affecting multiple layers remain open.
+- [ ] (#77) Drag the colour button onto artwork. Pause for 0.4 seconds and drag left or right to adjust the threshold. Release on the canvas to fill at the anchored point. Release outside to cancel. Check Reset in solid Fill options.
+- [ ] (#78) Enable Continue after ColourDrop under solid Fill. After dropping colour, tap additional regions and undo them separately. Select a drawing tool to finish.
+- [ ] (#79) Existing feature. Open Add Image → Floating Reference. Move, resize and close the photo. Confirm it stays out of exports.
+- [ ] (#80) Choose Palettes → Paste HEX colours. Check six-digit codes with or without #, repeated codes, mixed case, and invalid clipboard text.
+- [ ] (#81) Hold a swatch in My Palettes to name it. Check its name in the context menu after duplication, removing an earlier swatch and reopening. Names are local to Sketchbook.
+- [ ] (#82) Hold any swatch in the Palettes tab and choose Compare colours. Check Cancel preserves the original and Apply selects the candidate.
+- [ ] (#83) Search Layers for a layer inside a collapsed group. Select it and clear the search. Check group state and stacking order.
+- [ ] (#84) Isolate a visible layer, switch layers and use Show all. Check that fill boundaries and the eyedropper follow isolation, saved visibility stays unchanged and exports include the usual visible layers.
+
 ## Device testing
 
 - [ ] (#37) Use the [brush audit](Brush-audit.csv) to record Apple Pencil results for every preset. On a blank layer at constant zoom, draw at 1%, 50% and 100% (approximately the original sizes 1, 30 and 60) with steady pressure, then repeat with light and firm pressure. Compare the stroke during drawing and after lifting. For stamps, compare particle sizes and spacing. Record any unexpected thinning or fading with the preset, settings and device build. Pressure response depends on the brush.

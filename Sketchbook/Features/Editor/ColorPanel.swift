@@ -84,6 +84,7 @@ struct ColorPalette: Codable, Identifiable, Equatable {
     var profiles: [RGBProfile]? = nil
     // Sparse source positions are independent of the compact colour and profile arrays.
     var positions: [Int]? = nil
+    var labels: [String]? = nil
 
     func slots(keepingGaps: Bool) -> [Int?] {
         let compact = colors.indices.map { Optional($0) }
@@ -112,11 +113,13 @@ struct ColorPalette: Codable, Identifiable, Equatable {
         let next = (positions?.last ?? -1) + 1
         positions?.append(next)
         profiles?.append(profile)
+        labels?.append("")
         colors.append(hex)
     }
 
     mutating func remove(at index: Int) {
         colors.remove(at: index)
+        if labels?.indices.contains(index) == true { labels?.remove(at: index) }
         if positions?.indices.contains(index) == true { positions?.remove(at: index) }
         if profiles?.indices.contains(index) == true { profiles?.remove(at: index) }
     }
@@ -170,7 +173,7 @@ final class PaletteStore: ObservableObject {
             name = "\(base) \(suffix)"
             suffix += 1
         }
-        palettes.insert(ColorPalette(name: name, colors: palette.colors, profiles: palette.profiles, positions: palette.positions), at: 0)
+        palettes.insert(ColorPalette(name: name, colors: palette.colors, profiles: palette.profiles, positions: palette.positions, labels: palette.labels), at: 0)
     }
 }
 
@@ -201,6 +204,9 @@ struct ColorPanel: View {
     @State private var renameID: UUID?
     @State private var renamingPalette = false
     @State private var paletteName = ""
+    @State private var editingSwatch: PaletteSwatchTarget?
+    @State private var comparingSwatch: PaletteSwatchTarget?
+    @State private var swatchName = ""
     @AppStorage("colorPanelMode") private var modeRaw = ColorPanelMode.disc.rawValue
     @AppStorage("harmonyKind") private var harmonyRaw = HarmonyKind.complementary.rawValue
     @State private var hsba = HSBA(h: 0, s: 0, b: 0)
@@ -761,6 +767,15 @@ struct ColorPanel: View {
             }
             .font(.subheadline)
             .disabled(paletteBusy)
+            Button {
+                guard let palette = ColorPalette.fromHexList(UIPasteboard.general.string ?? "") else {
+                    paletteError = "Copy one or more six-digit HEX colours, such as #53A09E, #ABE1D1. Use up to 4,096 colours."
+                    return
+                }
+                store.addCopy(palette)
+            } label: { Label("Paste HEX colours", systemImage: "doc.on.clipboard") }
+            Text("Hold a swatch to compare colours or name your own swatches.")
+                .font(.caption).foregroundStyle(Theme.mutedInk)
             Text("Import a .swatches file, ZIP, or folder containing Swatches.json. Choose an image to extract up to 14 colours.")
                 .font(.caption).foregroundStyle(Theme.mutedInk)
             if store.palettes.isEmpty {
@@ -793,6 +808,23 @@ struct ColorPanel: View {
                 return try PaletteTransfer.photo(data)
             }
         }
+        .sheet(item: $comparingSwatch) { target in
+            CompareSwatchView(original: vm.color,
+                               candidate: Color(uiColor: target.paint.withAlphaComponent(hsba.a)),
+                               profile: profile) { select(target.paint) }
+        }
+        .alert("Name swatch", isPresented: Binding(get: { editingSwatch != nil },
+            set: { if !$0 { editingSwatch = nil } }), presenting: editingSwatch) { target in
+            TextField("Swatch name", text: $swatchName)
+            Button("Save") {
+                if let i = store.palettes.firstIndex(where: { $0.id == target.id }),
+                   store.palettes[i].colors.indices.contains(target.index),
+                   store.palettes[i].colors[target.index] == target.hex {
+                    store.palettes[i].nameSwatch(at: target.index, swatchName)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in Text("Leave blank to remove the name for \(target.hex).") }
         .sheet(item: $paletteShare) { payload in
             ActivityShareSheet(items: [payload.url])
                 .onDisappear { try? FileManager.default.removeItem(at: payload.url.deletingLastPathComponent()) }
@@ -882,14 +914,25 @@ struct ColorPanel: View {
             paletteGrid(palette, spacing: tenColumns ? 3 : 8) { index in
                 let hex = palette.colors[index]
                 let paint = palette.paint(at: index)
+                let name = palette.label(at: index)
+                let target = PaletteSwatchTarget(id: palette.id, index: index, hex: hex, label: name, paint: paint)
                 RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(uiColor: paint))
                     .frame(height: 32)
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.ink.opacity(0.15)))
-                    .swatchTap("Swatch \(hex)") { select(paint) }
+                    .swatchTap(name.isEmpty ? "Swatch \(hex)" : "\(name), \(hex)") { select(paint) }
+                    .help(name.isEmpty ? hex : name)
                     .colourHighlight(profile.hex(paint) == profile.hex(UIColor(vm.color)),
                                      shape: RoundedRectangle(cornerRadius: 7))
                     .contextMenu {
+                        Text(name.isEmpty ? hex : "\(name) · \(hex)")
+                        Button { comparingSwatch = target } label: {
+                            Label("Compare colours", systemImage: "rectangle.split.2x1")
+                        }
                         if editable {
+                            Button {
+                                swatchName = target.label
+                                editingSwatch = target
+                            } label: { Label("Name swatch", systemImage: "pencil") }
                             Button(role: .destructive) {
                                 deletion = DeletionPrompt("Remove \(hex) from “\(palette.name)”?", button: "Remove") {
                                     if let i = store.palettes.firstIndex(where: { $0.id == palette.id }),

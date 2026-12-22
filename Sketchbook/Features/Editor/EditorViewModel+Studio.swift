@@ -61,7 +61,7 @@ extension EditorViewModel {
     /// Start sampling: snapshot the composited artwork (paper included) once.
     func eyedropperBegin(at point: CGPoint) {
         let snapshotImage = LayerCompositor.composite(document, includeReference: false,
-                                                      includeBackground: true, scale: 1)
+                                                      includeBackground: true, scale: 1, isolatedIndex: isolateActiveLayer ? activeIndex : nil)
         colorSampler = ColorSampler(image: snapshotImage, canvasSize: document.canvasSize, profile: document.colourProfile)
         eyedropperMove(to: point)
     }
@@ -94,6 +94,7 @@ extension EditorViewModel {
         let size = document.canvasSize
         guard point.x >= 0, point.y >= 0, point.x < size.width, point.y < size.height else { return }
         commitSelection()
+        if continueFilling && fillStyle == .solid { toolMode = .fill }
         performFill(at: point)
         Haptics.select()
     }

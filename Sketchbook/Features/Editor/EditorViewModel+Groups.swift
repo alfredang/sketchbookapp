@@ -38,6 +38,15 @@ extension EditorViewModel {
 
     // MARK: Tree
 
+    func layerRows(matching query: String) -> [LayerTreeRow] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return layerTreeRows }
+        return document.layers.enumerated().compactMap { index, layer in
+            guard layer.name.localizedStandardContains(term) else { return nil }
+            return .layer(index: index, id: layer.id, depth: 0)
+        }
+    }
+
     /// The Layers panel rows: groups and layers in stacking order (index 0,
     /// the bottom layer, first), indented by depth; collapsed groups hide
     /// their contents.

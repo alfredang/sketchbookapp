@@ -29,7 +29,7 @@ enum LayerCompositor {
     static func composite(_ document: SketchDocument,
                           includeReference: Bool = false,
                           includeBackground: Bool = true,
-                          scale: CGFloat = 1) -> UIImage {
+                          scale: CGFloat = 1, isolatedIndex: Int? = nil) -> UIImage {
         renderInLightMode {
             let size = document.canvasSize
             return document.colourProfile.render(size: size, scale: scale) { ctx in
@@ -42,6 +42,7 @@ enum LayerCompositor {
                 }
                 let layers = document.resolvedLayers
                 for (i, layer) in layers.enumerated() where layer.isVisible {
+                    if let isolatedIndex, i != isolatedIndex { continue }
                     if layer.isReference && !includeReference { continue }
                     var img = renderLayerRaw(layer, size: size, scale: scale)
                     if layer.isClipped == true, let base = clipBase(layers, i) {

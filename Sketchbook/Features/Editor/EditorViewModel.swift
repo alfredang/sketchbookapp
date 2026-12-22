@@ -88,6 +88,9 @@ final class EditorViewModel: ObservableObject {
     // MARK: Fill tool
     /// Solid colour, or a linear / radial gradient (session only: a saved
     /// gradient style would surprise the next "tap to fill").
+    @Published var isolateActiveLayer = false
+    @Published var fillThreshold: Double = 0.12
+    @Published var continueFilling = false
     @Published var fillStyle: FillStyle = .solid
     /// Second colour of the two-colour gradient (the first is `color`).
     @Published var fillEndColor: Color = Color(hex: "#FFFFFF")
@@ -243,7 +246,10 @@ final class EditorViewModel: ObservableObject {
     }
 
     func invalidateLayerImage(_ id: UUID?) {
-        if let id { layerImageCache.removeValue(forKey: id) } else { layerImageCache.removeAll() }
+        if let id { layerImageCache.removeValue(forKey: id) } else {
+            layerImageCache.removeAll()
+            eraseBackdropCache = nil
+        }
     }
 
     init(document: SketchDocument) {
@@ -1060,6 +1066,7 @@ final class EditorViewModel: ObservableObject {
         snapshot()
         document.layers[index].drawing = PKDrawing()
         document.layers[index].effects = nil
+        document.layers[index].edits = nil
         document.layers[index].imageData = nil
         document.layers[index].placedShapes = nil
         invalidateLayerImage(document.layers[index].id)
@@ -1078,6 +1085,7 @@ final class EditorViewModel: ObservableObject {
                                            lower: document.layers[index - 1],
                                            size: size)
         document.layers[index - 1].effects = nil
+        document.layers[index - 1].edits = nil
         document.layers[index - 1].imageData = merged.pngData()
         document.layers[index - 1].drawing = PKDrawing()
         document.layers.remove(at: index)
@@ -1115,12 +1123,12 @@ final class EditorViewModel: ObservableObject {
         // bands and fills look broken on any non-blank paper.
         // A Fill Reference layer supplies the boundaries on its own (lines on
         // one layer, colour on another).
-        let refs = document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
+        let refs = isolateActiveLayer ? [] : document.resolvedLayers.filter { $0.isFillReference == true && $0.isVisible }
         let base = refs.isEmpty
             ? LayerCompositor.composite(document, includeReference: false,
-                                        includeBackground: false, scale: 1)
+                                        includeBackground: false, scale: 1, isolatedIndex: isolateActiveLayer ? activeIndex : nil)
             : LayerCompositor.renderLayers(refs, size: document.canvasSize)
-        guard let patch = FloodFill.fill(in: base, at: point, with: UIColor(color), profile: document.colourProfile) else { return }
+        guard let patch = FloodFill.fill(in: base, at: point, with: UIColor(color), tolerance: CGFloat(fillThreshold), profile: document.colourProfile) else { return }
         snapshot()
         noteColorUsed()
         let size = document.canvasSize
@@ -1277,6 +1285,18 @@ final class EditorViewModel: ObservableObject {
     var activeEffects: [SketchFilter] {
         guard document.layers.indices.contains(activeIndex) else { return [] }
         return document.layers[activeIndex].effects ?? []
+    }
+
+    func saveLayerEdits(_ edits: LayerEdits, id: UUID) {
+        guard let index = document.layers.firstIndex(where: { $0.id == id }),
+              !document.layers[index].isLocked, !document.layers[index].isReference else { return }
+        let value: LayerEdits? = edits.mask.isEmpty && !edits.adjusted ? nil : edits
+        guard document.layers[index].edits != value else { return }
+        snapshot()
+        document.layers[index].edits = value
+        eraseBackdropCache = nil
+        invalidateLayerImage(id)
+        layerThumbCache.removeValue(forKey: id)
     }
 
     func applyFilter(_ filter: SketchFilter) {

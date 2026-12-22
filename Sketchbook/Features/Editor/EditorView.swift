@@ -40,6 +40,9 @@ struct EditorView: View {
     @State private var showCast = false
     /// Global location of a colour being dragged from the colour button.
     @State private var colorDropPoint: CGPoint?
+    @State private var dropCandidate: CGPoint?
+    @State private var anchoredDrop: CGPoint?
+    @State private var dropThreshold = 0.12
     /// On-screen (global) frame of the canvas, for Colour Drop.
     @State private var canvasGlobalFrame: CGRect = .zero
     /// Live drag of a text layer being moved (display points).
@@ -96,6 +99,10 @@ struct EditorView: View {
             }
             VStack(spacing: 0) {
                 Deferred { topBar }
+                if vm.isolateActiveLayer {
+                    Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
+                        .font(.caption.bold()).padding(6)
+                }
                 Divider()
                 if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
                 Deferred { canvasArea }
@@ -497,11 +504,37 @@ struct EditorView: View {
             .contentShape(Rectangle())
             .onTapGesture { openColorPanel() }
             .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                .onChanged { colorDropPoint = $0.location }
+                .onChanged { v in
+                    let p = v.location
+                    colorDropPoint = p
+                    if let anchor = anchoredDrop {
+                        dropThreshold = min(1, max(0, vm.fillThreshold + Double(p.x - anchor.x) / 240))
+                    } else if !canvasGlobalFrame.contains(p) || vm.fillStyle != .solid {
+                        dropCandidate = nil
+                    } else if let candidate = dropCandidate, hypot(candidate.x - p.x, candidate.y - p.y) < 8 {
+                        return
+                    } else {
+                        dropCandidate = p
+                    }
+                }
                 .onEnded { v in
+                    let target = anchoredDrop ?? v.location
+                    if anchoredDrop != nil && canvasGlobalFrame.contains(v.location) {
+                        vm.fillThreshold = dropThreshold
+                    }
                     colorDropPoint = nil
-                    dropColor(atGlobal: v.location)
+                    dropCandidate = nil
+                    anchoredDrop = nil
+                    if canvasGlobalFrame.contains(v.location) { dropColor(atGlobal: target) }
                 })
+            .task(id: dropCandidate) {
+                guard let candidate = dropCandidate else { return }
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                guard dropCandidate == candidate, colorDropPoint != nil else { return }
+                dropThreshold = vm.fillThreshold
+                anchoredDrop = candidate
+                Haptics.select()
+            }
             .help("Colour")
             .accessibilityElement()
             .accessibilityLabel("Colour")
@@ -530,7 +563,7 @@ struct EditorView: View {
     /// The colour blob following the finger during a Colour Drop.
     private var colorDropMarker: some View {
         GeometryReader { g in
-            if let p = colorDropPoint {
+            if let p = anchoredDrop ?? colorDropPoint {
                 let o = g.frame(in: .global).origin
                 Circle()
                     .fill(vm.color)
@@ -538,6 +571,12 @@ struct EditorView: View {
                     .overlay(Circle().stroke(.white, lineWidth: 3))
                     .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                     .position(x: p.x - o.x, y: p.y - o.y - 36)
+                if anchoredDrop != nil {
+                    Text("Threshold \(Int((dropThreshold * 100).rounded()))%")
+                        .font(.caption.bold()).monospacedDigit()
+                        .padding(8).background(.regularMaterial, in: Capsule())
+                        .position(x: g.size.width / 2, y: 75)
+                }
             }
         }
         .allowsHitTesting(false)
@@ -1315,7 +1354,7 @@ struct EditorView: View {
         // Below the ink: earlier layers + the active layer's raster contents
         // (fills, filters, imported art).
         ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
-            if layer.isVisible && idx <= active {
+            if layer.isVisible && idx <= active && (!vm.isolateActiveLayer || idx == active) {
                 if idx == active {
                     if layer.isReference || previewEffects {
                         // A reference selected as the active layer still shows
@@ -1414,7 +1453,7 @@ struct EditorView: View {
 
         // Above the ink: later layers (including any tracing reference).
         ForEach(Array(layers.enumerated()), id: \.element.id) { idx, layer in
-            if layer.isVisible && idx > active {
+            if layer.isVisible && idx > active && !vm.isolateActiveLayer {
                 zoomSyncedImage(vm.inactiveLayerImage(layer, size: cs),
                                 disp: disp, zf: zf, off: off)
                     .offset(textOffset(layer))
