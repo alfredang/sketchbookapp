@@ -50,6 +50,68 @@ enum ShapeRecognizer {
         return closed ? recognizeClosed(pts, diag: diag) : recognizeOpen(pts, length: length, diag: diag)
     }
 
+    /// Automatic correction is stricter than an explicit hold. Require a
+    /// single trip around the centre, with little backtracking or endpoint gap.
+    static func roundLoop(_ raw: [CGPoint]) -> Result? {
+        let stroke = dedupe(raw)
+        guard stroke.count >= 8 else { return nil }
+        let rawBox = bounds(stroke)
+        let size = min(rawBox.width, rawBox.height)
+        guard size >= 12, size >= 0.30 * max(rawBox.width, rawBox.height) else { return nil }
+
+        // Look for the seam by distance along the stroke. A small loop can
+        // overshoot the start or hook inward as the Pencil lifts. Limit the
+        // total trim to 1/6 of the path and favour keeping the whole stroke.
+        let path = resample(stroke, count: 97)
+        let step = pathLength(stroke) / 96
+        var seam = 0...96
+        var best = distance(path[0], path[96])
+        guard best <= size * 0.24 + 16 * step else { return nil }
+        for trim in 1...16 {
+            let penalty = CGFloat(trim) * step * 0.15
+            if penalty >= best { break }
+            for head in 0...trim {
+                let tail = 96 - trim + head
+                let cost = distance(path[head], path[tail]) + penalty
+                if cost < best {
+                    best = cost
+                    seam = head...tail
+                }
+            }
+        }
+        let loop = Array(path[seam])
+        let box = bounds(loop)
+        let minor = min(box.width, box.height)
+        guard minor >= 12, minor >= 0.33 * max(box.width, box.height),
+              distance(loop[0], loop[loop.count - 1]) <= max(4, minor * 0.24) else { return nil }
+        let pts = resample(loop + [loop[0]], count: 97)
+        let center = CGPoint(x: box.midX, y: box.midY)
+        var sweep: CGFloat = 0
+        var travel: CGFloat = 0
+        for (a, b) in zip(pts, pts.dropFirst()) {
+            let u = CGPoint(x: a.x - center.x, y: a.y - center.y)
+            let v = CGPoint(x: b.x - center.x, y: b.y - center.y)
+            let turn = atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y)
+            sweep += turn
+            travel += abs(turn)
+        }
+        guard abs(abs(sweep) - 2 * .pi) < 0.1, travel < 2.3 * .pi,
+              let result = recognizeClosed(pts, diag: hypot(box.width, box.height)),
+              result.kind == .circle || result.kind == .ellipse else { return nil }
+        return result
+    }
+
+    /// Constrain an already fitted oval around its centre. Use the mean
+    /// of the two radii so the new circle keeps a similar footprint.
+    static func constrainedCircle(_ loop: Result) -> Result {
+        guard loop.kind == .ellipse else { return loop }
+        let box = bounds(loop.points)
+        let center = CGPoint(x: box.midX, y: box.midY)
+        let radii = loop.points.map { distance(center, $0) }
+        let r = ((radii.min() ?? 0) + (radii.max() ?? 0)) / 2
+        return Result(kind: .circle, points: ellipsePoints(center: center, a: r, b: r, angle: 0))
+    }
+
     // MARK: - Open strokes
 
     private static func recognizeOpen(_ pts: [CGPoint], length: CGFloat, diag: CGFloat) -> Result? {
@@ -105,7 +167,7 @@ enum ShapeRecognizer {
     // MARK: - Closed strokes
 
     private static func recognizeClosed(_ pts: [CGPoint], diag: CGFloat) -> Result? {
-        let even = resample(pts, count: 96)
+        let even = Array(resample(pts + [pts[0]], count: 97).dropLast())
         let centroid = CGPoint(x: even.map(\.x).reduce(0, +) / CGFloat(even.count),
                                y: even.map(\.y).reduce(0, +) / CGFloat(even.count))
 
@@ -137,7 +199,7 @@ enum ShapeRecognizer {
 
         guard ellErr < 0.11, ea > 4, eb > 2 else { return nil }
         // Circle when the axes are close; snap a near-axis-aligned ellipse.
-        if eb / ea > 0.83 {
+        if eb / ea > 0.91 {
             let r = (ea + eb) / 2
             return Result(kind: .circle, points: ellipsePoints(center: centroid, a: r, b: r, angle: 0))
         }
@@ -174,7 +236,7 @@ enum ShapeRecognizer {
         let n = max(48, Int(2 * .pi * max(a, b) / 3))
         let ca = cos(angle), sa = sin(angle)
         return (0...n).map { i in
-            let t = 2 * .pi * CGFloat(i) / CGFloat(n)
+            let t = i == n ? 0 : 2 * .pi * CGFloat(i) / CGFloat(n)
             let u = a * cos(t), v = b * sin(t)
             return CGPoint(x: center.x + u * ca - v * sa, y: center.y + u * sa + v * ca)
         }

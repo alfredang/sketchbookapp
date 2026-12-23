@@ -1,3 +1,4 @@
+import UIKit
 import Foundation
 import CoreGraphics
 
@@ -43,6 +44,7 @@ struct BrushSettings: Codable, Equatable {
     enum Tip: String, Codable, CaseIterable { case pen, pencil, crayon, marker, watercolor }
     var cloudDensity: Double?
     var cloudSoftness: Double?
+    var studio: [String: Double]?
     var grain: Grain?
     var grainAmount: Double?
     var secondTip: Tip?
@@ -52,12 +54,16 @@ struct BrushSettings: Codable, Equatable {
     var hasTexture: Bool { (grain != nil && (grainAmount ?? 0.5) > 0) || secondTip != nil }
 
     func effects(for brush: BrushType) -> [StrokeEffect] {
-        var effects = brush.effects
-        if case let .naturalCloud(density, softness)? = effects.first {
-            effects[0] = .naturalCloud(density: cloudDensity ?? density, softness: cloudSoftness ?? softness)
+        var result = brush.effects
+        if case let .naturalCloud(density, softness)? = result.first {
+            result[0] = .naturalCloud(density: cloudDensity ?? density, softness: cloudSoftness ?? softness)
         }
-        if hasTexture && !brush.isStamp { effects.append(.texture(self)) }
-        return effects
+        if self[.metallic] > 0 {
+            let gloss = UIColor.white.withAlphaComponent(self[.metallic] * (1 - self[.roughness] * 0.85))
+            result.append(.outline(inner: gloss))
+        }
+        if hasTexture && !brush.isStamp { result.append(.texture(self)) }
+        return result
     }
 
     /// Built-in defaults for a brush, from its dynamics: StreamLine and taper
@@ -79,6 +85,9 @@ struct BrushSettings: Codable, Equatable {
         if let pressureSize { d.pressureSize = CGFloat(pressureSize) }
         if let pressureOpacity { d.pressureOpacity = CGFloat(pressureOpacity) }
         if let speedSize { d.speedSize = CGFloat(speedSize) }
+        if self[.speedOpacity] > 0 { d.speedOpacity = self[.speedOpacity] }
+        if self[.sizeJitter] > 0 { d.sizeJitter = self[.sizeJitter] }
+        if self[.opacityJitter] > 0 { d.opacityJitter = self[.opacityJitter] }
         return d
     }
 }

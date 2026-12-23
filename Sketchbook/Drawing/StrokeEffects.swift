@@ -46,6 +46,15 @@ enum StrokeEffects {
             let base = apply(Array(effects.dropLast()), to: strokes)
             return textured(base, originals: strokes, settings: settings)
         }
+        // Generate bristle offsets before particle bursts. Otherwise a new
+        // burst advances the generator and moves every strand already drawn.
+        let inked = effects.reduce(strokes) { current, effect in
+            if case .sprinkle = effect { return current }
+            if case let .naturalCloud(density, softness) = effect {
+                return current.flatMap { NaturalCloud.render($0, density: density, softness: softness) }
+            }
+            return current.flatMap { apply(effect, to: $0) }
+        }
         // Particle trails are computed ONCE from the original line (not once
         // per glow/strand copy) and laid on top of the transformed ink.
         var particles: [PKStroke] = []
@@ -59,13 +68,6 @@ enum StrokeEffects {
                                               color: stroke.ink.color, every: every)
                 particles += StampEngine.strokes(for: found)
             }
-        }
-        let inked = effects.reduce(strokes) { current, effect in
-            if case .sprinkle = effect { return current }
-            if case let .naturalCloud(density, softness) = effect {
-                return current.flatMap { NaturalCloud.render($0, density: density, softness: softness) }
-            }
-            return current.flatMap { apply(effect, to: $0) }
         }
         return inked + particles
     }

@@ -5,8 +5,8 @@ import UIKit
 /// brush, and the stroke's alpha is cut out of the active layer. A spray
 /// eraser leaves speckled holes, a soft airbrush fades the artwork, a pencil
 /// erases with grain. PencilKit's eraser only removes vector ink, so the
-/// layer is baked to raster (like Alpha Lock and Smudge); the Standard
-/// eraser (`eraserBrush == nil`) keeps strokes editable.
+/// layer is baked to raster (like Alpha Lock and Smudge); Editable Ink Only
+/// keeps strokes editable. Standard uses the tiled pixel session.
 extension EditorViewModel {
 
     /// Cut `strokes` (an eraser mask: only their alpha counts) out of the

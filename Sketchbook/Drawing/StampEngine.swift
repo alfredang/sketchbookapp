@@ -31,6 +31,11 @@ struct StampStyle {
     /// 0 = brush colour only … 1 = any hue.
     var hueJitter: CGFloat = 0
     var brightnessJitter: CGFloat = 0
+    var saturationJitter: CGFloat = 0
+    var spacingJitter: CGFloat = 0
+    var lateralJitter: CGFloat = 0
+    var linearJitter: CGFloat = 0
+    var falloff: CGFloat = 0
     /// Random mix toward white, 0…1 (glitter highlights, snow).
     var whiteMix: CGFloat = 0
     /// Lay particles on an even grid along the path (halftone, pixels).
@@ -70,8 +75,10 @@ enum StampEngine {
 
     /// Scatter particles between two drag points. `brushSize` is in canvas px.
     static func scatter(_ style: StampStyle, from previous: CGPoint?, to point: CGPoint,
-                        brushSize: CGFloat, color: UIColor) -> [StampParticle] {
-        let spacing = max(brushSize * style.spacing, style.regular ? 3 : 6)
+                        brushSize: CGFloat, color: UIColor, emitted: Int = 0) -> [StampParticle] {
+        let color = style.falloff > 0 ? color.multiplyingAlpha(exp(-style.falloff * CGFloat(emitted) / 32)) : color
+        let jitter = style.spacingJitter > 0 ? StrokeRandom.cgFloat(in: -0.85...0.85) * style.spacingJitter : 0
+        let spacing = max(brushSize * style.spacing * (1 + jitter), style.regular ? 3 : 6)
         guard let prev = previous else {
             return burst(style, at: point, direction: 0, brushSize: brushSize, color: color)
         }
@@ -122,6 +129,12 @@ enum StampEngine {
                 let r = brushSize * style.scatter * StrokeRandom.cgFloat(in: 0.15...1.0)
                 c = CGPoint(x: p.x + r * cos(a), y: p.y + r * sin(a))
             }
+            if style.lateralJitter > 0 || style.linearJitter > 0 {
+                let a = StrokeRandom.cgFloat(in: -1...1) * style.linearJitter * brushSize
+                let b = StrokeRandom.cgFloat(in: -1...1) * style.lateralJitter * brushSize
+                c.x += a*cos(direction) - b*sin(direction)
+                c.y += a*sin(direction) + b*cos(direction)
+            }
             var size = brushSize * StrokeRandom.cgFloat(in: style.size)
             if shape == .dot && style.shapes.count > 1 { size *= 0.18 }
             let base = (style.followDirection ? direction : 0) + (style.angle ?? 0)
@@ -155,6 +168,9 @@ enum StampEngine {
                 .truncatingRemainder(dividingBy: 1)
             // Rainbow brushes must stay colourful even when the ink is black/grey.
             if style.hueJitter >= 0.5 { s = max(s, 0.75); b = max(b, 0.9) }
+        }
+        if style.saturationJitter > 0 {
+            s = min(1, max(0, s + StrokeRandom.cgFloat(in: -style.saturationJitter...style.saturationJitter)))
         }
         if style.brightnessJitter > 0 {
             b = min(1, max(0, b + StrokeRandom.cgFloat(in: -style.brightnessJitter...style.brightnessJitter)))

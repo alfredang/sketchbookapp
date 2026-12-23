@@ -15,7 +15,7 @@ struct AboutView: View {
                 Text("About").font(.largeTitle.bold()).foregroundStyle(Theme.ink)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Sketchbook").font(.title3.bold()).foregroundStyle(Theme.ink)
+                    Text("LahLah Sketch").font(.title3.bold()).foregroundStyle(Theme.ink)
                     Text("A natural drawing studio for iPad. Sketch with pressure-sensitive brushes and Apple Pencil, work in layers, trace reference photos, use symmetry and rulers, fill with color, apply filter effects, and bring your art into the real world with AR. Everything syncs to your personal iCloud.")
                         .foregroundStyle(Theme.mutedInk)
                 }
@@ -27,8 +27,14 @@ struct AboutView: View {
                         .foregroundStyle(Theme.ink)
                         .padding(.vertical, 14)
                     Divider()
+                    Link("Privacy Policy", destination: developerURL.appendingPathComponent("privacy"))
+                        .padding(.vertical, 14)
+                    Divider()
+                    Link("Terms of Use", destination: developerURL.appendingPathComponent("terms"))
+                        .padding(.vertical, 14)
+                    Divider()
                     Link(destination: developerURL) {
-                        Label("tertiaryinfotech.com", systemImage: "globe").foregroundStyle(Theme.primary)
+                        Label("tertiaryinfotech.com", systemImage: "globe").foregroundStyle(Theme.emberInk)
                     }
                     .padding(.vertical, 14)
                 }

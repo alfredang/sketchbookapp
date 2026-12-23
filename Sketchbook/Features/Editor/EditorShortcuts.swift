@@ -63,7 +63,10 @@ struct EditorKeyCommands: View {
         ZStack {
             ForEach(PencilTapAction.allCases) { action in
                 if let shortcut = action.shortcut {
+                    // `accessibilityHidden` doesn't hide a shortcut button, so it must not
+                    // share a label with the real toolbar button ("Undo", "Layers"…).
                     Button(action.title) { run(action) }.keyboardShortcut(shortcut)
+                        .accessibilityLabel("\(action.title) keyboard shortcut")
                 }
             }
         }

@@ -22,7 +22,7 @@ enum LayerTreeRow: Identifiable, Equatable {
 
 /// Where a dragged row lands relative to the row under the finger.
 enum LayerDropZone: Equatable {
-    /// Before the target in the list (the list shows the bottom layer first).
+    /// Before the target in the list (frontmost first).
     case above
     /// After the target in the list.
     case below
@@ -41,20 +41,19 @@ extension EditorViewModel {
     func layerRows(matching query: String) -> [LayerTreeRow] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return layerTreeRows }
-        return document.layers.enumerated().compactMap { index, layer in
+        return document.layers.enumerated().reversed().compactMap { index, layer in
             guard layer.name.localizedStandardContains(term) else { return nil }
             return .layer(index: index, id: layer.id, depth: 0)
         }
     }
 
-    /// The Layers panel rows: groups and layers in stacking order (index 0,
-    /// the bottom layer, first), indented by depth; collapsed groups hide
+    /// The Layers panel rows: frontmost first, retaining model indices, indented by depth; collapsed groups hide
     /// their contents.
     var layerTreeRows: [LayerTreeRow] {
         let page = document.pages[document.currentPageIndex]
         var rows: [LayerTreeRow] = []
         var open: [UUID] = []
-        for (i, layer) in page.layers.enumerated() {
+        for (i, layer) in page.layers.enumerated().reversed() {
             let chain = page.groupChain(layer.groupID)
             let ids = chain.map(\.id)
             var k = 0
@@ -175,8 +174,8 @@ extension EditorViewModel {
             normalizeLayerGroups()
             return
         }
-        dropLayerRow("group:" + id.uuidString, on: "layer:" + last.id.uuidString, zone: .below)
-        // `below` the top layer joins that layer's group; lift it out.
+        dropLayerRow("group:" + id.uuidString, on: "layer:" + last.id.uuidString, zone: .above)
+        // A drop above the top layer may inherit its group.
         if layerGroup(id)?.parentID != nil {
             updateGroup(id) { $0.parentID = nil }
             normalizeLayerGroups()
@@ -247,7 +246,7 @@ extension EditorViewModel {
             guard let t = page.layers.first(where: { $0.id == tid }) else { return false }
             if case .group(let gid) = item, page.group(t.groupID, isInside: gid) { return false }
             parent = t.groupID
-            anchor = zone == .above ? .before(tid) : .after(tid)
+            anchor = zone == .above ? .after(tid) : .before(tid)
         case (.group(let gid), .onto):
             if case .group(let own) = item, page.group(gid, isInside: own) { return false }
             guard let last = page.layerIndices(inGroup: gid).last else { return false }
@@ -260,14 +259,14 @@ extension EditorViewModel {
             guard let first = members.first, let last = members.last else { return false }
             if zone == .above {
                 parent = g.parentID
-                anchor = .before(page.layers[first].id)
+                anchor = .after(page.layers[last].id)
             } else if g.isCollapsed {
                 parent = g.parentID
-                anchor = .after(page.layers[last].id)
+                anchor = .before(page.layers[first].id)
             } else {
                 // Just below an open group's header: first inside it.
                 parent = gid
-                anchor = .before(page.layers[first].id)
+                anchor = .after(page.layers[last].id)
             }
         }
         commitSelection()

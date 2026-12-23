@@ -59,7 +59,7 @@ struct PenFeelSettingsView: View {
             } header: {
                 Text("Gestures")
             } footer: {
-                Text("One-finger double-tap works when Finger Drawing is off. Pencil shortcuts require a supported Apple Pencil.")
+                Text("Double-tap the canvas with one finger to undo, even with Finger Drawing on. Other double-tap actions need Finger Drawing off. Pencil shortcuts require a supported Apple Pencil.")
             }
 
             Section {

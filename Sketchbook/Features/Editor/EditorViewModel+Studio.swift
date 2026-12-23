@@ -126,11 +126,7 @@ extension EditorViewModel {
         var layer = Layer(name: "Text: " + String(title.prefix(18)), imageData: image.pngData())
         layer.text = info
         layer.imageModifiedAt = Date()
-        let at = min(activeIndex + 1, document.layers.count)
-        // A text layer joins the active layer's group.
-        if document.layers.indices.contains(activeIndex) { layer.groupID = document.layers[activeIndex].groupID }
-        document.layers.insert(layer, at: at)
-        document.activeLayerIndex = at
+        insertAboveActive(layer)
         Haptics.select()
     }
 

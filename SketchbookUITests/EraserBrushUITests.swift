@@ -7,10 +7,10 @@ import XCTest
 final class EraserBrushUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launchNewSketch() -> XCUIApplication {
+    private func launchNewSketch(_ args: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
-        app.launchArguments += ["-fingerDrawing", "YES"]
+        app.launchArguments += ["-fingerDrawing", "YES"] + args
         app.launch()
         let newButton = app.buttons["New Sketch"].firstMatch
         if newButton.waitForExistence(timeout: 8) { newButton.tap() } else { app.buttons["New"].firstMatch.tap() }
@@ -32,6 +32,72 @@ final class EraserBrushUITests: XCTestCase {
         point(app, a.0, a.1).press(forDuration: 0.05, thenDragTo: point(app, b.0, b.1),
                                    withVelocity: 250, thenHoldForDuration: 0.05)
         usleep(400_000)
+    }
+
+    func testEraseActualPencilAndDot() throws {
+        let app = launchNewSketch(["-editor.lastBrush.v1", "none", "-defaultBrush", "pencil",
+                                   "-defaultPencilGrade", "hb", "-eraserBrush", "studio.grunge.worn-linen"])
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        func darkest() throws -> UInt8 {
+            let image = try XCTUnwrap(canvas.screenshot().image.cgImage)
+            let w = image.width / 2, h = image.height / 4
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: w / 2, y: (image.height - h) / 2,
+                                                               width: w, height: h)))
+            var pixels = [UInt8](repeating: 0, count: w * h)
+            return try pixels.withUnsafeMutableBytes { raw in
+                let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return raw.min() ?? 0
+            }
+        }
+        let blank = try darkest()
+        drag(app, from: (0.32, 0.45), to: (0.68, 0.55))
+        point(app, 0.4, 0.57).tap()
+        sleep(1)
+        XCTAssertLessThan(try darkest(), blank)
+        app.buttons["Eraser"].firstMatch.tap()
+        drag(app, from: (0.32, 0.45), to: (0.68, 0.55))
+        point(app, 0.4, 0.57).tap()
+        sleep(1)
+        shot("pencil-and-dot-cleared")
+        XCTAssertEqual(try darkest(), blank)
+    }
+
+    func testStandardEraseSurvivesLiftUndoAndRedo() {
+        let app = launchNewSketch()
+        app.buttons["Fill"].firstMatch.tap()
+        point(app, 0.5, 0.5).tap()
+        sleep(1)
+        // Sample the canvas crop directly. In windowed iPadOS the app
+        // window and the full-screen screenshot have different origins.
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        func brightness(_ y: CGFloat) -> Double {
+            guard let image = canvas.screenshot().image.cgImage,
+                  let center = image.cropping(to: CGRect(x: image.width / 2 - 2,
+                    y: Int(CGFloat(image.height) * y) - 1, width: 4, height: 2)) else { return -1 }
+            var pixel = [UInt8](repeating: 0, count: 4)
+            guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+            context.draw(center, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Double(pixel[0])
+        }
+        let band = { brightness(0.5) }
+        XCTAssertLessThan(band(), 80)
+        let eraser = app.buttons["Eraser"].firstMatch
+        eraser.tap()
+        eraser.tap()
+        app.buttons["Standard Eraser"].firstMatch.tap()
+        drag(app, from: (0.3, 0.5), to: (0.7, 0.5))
+        sleep(1)
+        shot("clean-erase")
+        XCTAssertGreaterThan(band(), 245)
+        XCTAssertLessThan(brightness(0.7), 80)
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssertLessThan(band(), 80)
+        app.buttons["Redo"].firstMatch.tap()
+        XCTAssertGreaterThan(band(), 245)
     }
 
     func testStudioBrushHistoryAndHoldToErase() throws {
@@ -93,6 +159,11 @@ final class EraserBrushUITests: XCTestCase {
         sleep(1)
         let done = app.navigationBars.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 1.5) { done.tap(); sleep(1) }
+        // Grain and scatter are deliberately active only below 100%.
+        let opacity = app.descendants(matching: .any)["Eraser opacity"].firstMatch
+        XCTAssertTrue(opacity.waitForExistence(timeout: 4))
+        opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertNotEqual(opacity.value as? String, "100%")
     }
 
     /// Strokes: an opaque Acrylic eraser cuts a band through a block of ink; the
@@ -144,7 +215,7 @@ final class EraserBrushUITests: XCTestCase {
         shot("3-undone")
     }
 
-    /// Raster: a fill (which the Standard eraser can't touch) is erased by a
+    /// Raster: a fill is erased by a
     /// particle (Spray Can) eraser: speckled, so partly.
     func testParticleEraserErasesAFill() {
         let app = launchNewSketch()

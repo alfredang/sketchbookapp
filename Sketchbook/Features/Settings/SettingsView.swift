@@ -5,6 +5,7 @@ import SwiftUI
 enum SettingsKey {
     static let defaultTemplate = "defaultTemplate"
     static let defaultLandscape = "defaultLandscape"
+    static let lastBrush = "editor.lastBrush.v1"
     static let defaultBrush = "defaultBrush"
     static let defaultPencilGrade = "defaultPencilGrade"
     static let defaultEraseSize = "defaultEraseSize"
@@ -80,8 +81,14 @@ struct SettingsView: View {
                     Picker("Brush", selection: $defaultBrush) {
                         ForEach(BrushType.allCases) { Text($0.title).tag($0.rawValue) }
                     }
+                    .onChange(of: defaultBrush) { _, _ in
+                        UserDefaults.standard.removeObject(forKey: SettingsKey.lastBrush)
+                    }
                     Picker("Pencil Grade", selection: $defaultPencilGrade) {
                         ForEach(PencilGrade.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .onChange(of: defaultPencilGrade) { _, _ in
+                        UserDefaults.standard.removeObject(forKey: SettingsKey.lastBrush)
                     }
                     VStack(alignment: .leading) {
                         Text("Eraser Size: \(Int(defaultEraseSize)) pt")

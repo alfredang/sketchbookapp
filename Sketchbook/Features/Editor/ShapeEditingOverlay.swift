@@ -100,7 +100,7 @@ struct ShapeEditingOverlay: View {
         let p = rotateHandlePoint(shape)
         return Image(systemName: "arrow.clockwise")
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onEmber)
             .frame(width: handleSize, height: handleSize)
             .background(Theme.primary, in: Circle())
             .shadow(color: .black.opacity(0.2), radius: 2, y: 1)

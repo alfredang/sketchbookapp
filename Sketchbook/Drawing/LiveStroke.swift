@@ -39,6 +39,24 @@ struct LiveStrokePipeline {
     /// PencilKit's live ink is hidden (its colour made transparent) because
     /// the overlay draws the whole stroke.
     var hidesInk: Bool
+
+    // Only a recognised closed loop may supersede the last visible frame.
+    var closeLoop: (([StrokeSample], Date, ShapeRecognizer.Result) -> LiveStrokeOutput)? = nil
+
+    func constrainHeldOval(_ samples: [StrokeSample], date: Date) -> LiveStrokeOutput? {
+        guard let closeLoop, let loop = ShapeRecognizer.roundLoop(samples.map(\.location)),
+              loop.kind == .ellipse else { return nil }
+        return closeLoop(samples, date, ShapeRecognizer.constrainedCircle(loop))
+    }
+
+    func committedFrame(_ visible: LiveStrokeOutput?, samples: [StrokeSample],
+                        now: TimeInterval, date: Date) -> LiveStrokeOutput {
+        if let visible, visible.snapped != nil { return visible }
+        if let closeLoop, let loop = ShapeRecognizer.roundLoop(samples.map(\.location)) {
+            return closeLoop(samples, date, loop)
+        }
+        return visible ?? build(samples, now, date, true)
+    }
     /// Build the output for the samples so far. `now` is the current (or
     /// tool-up) time on the touch clock; `final` is true once, on lift.
     var build: (_ samples: [StrokeSample], _ now: TimeInterval, _ creationDate: Date,
@@ -97,6 +115,12 @@ struct FinishedLive {
 // MARK: - Building a stroke from samples
 
 enum LiveStrokeBuilder {
+
+    /// A zero-pressure Pencil release can report a position beyond the
+    /// last contact. Keep actual coalesced movement, including light strokes.
+    static func isReleaseOnly(_ sample: StrokeSample, ending: Bool) -> Bool {
+        ending && sample.isPencil && sample.force <= 0
+    }
 
     /// The point width the app's own rendering gives a tool width, per ink.
     /// Measured against PencilKit (1.10, simulator): a marker draws at about
@@ -215,6 +239,58 @@ enum LiveStrokeBuilder {
 final class StrokeCaptureRecognizer: UIGestureRecognizer {
     /// Called on every new sample (and once when the touch ends / cancels).
     var onUpdate: (() -> Void)?
+    var onModifierTouch: (() -> Void)?
+    // PencilKit takes ownership of drawing fingers before a UIKit tap
+    // recognizer can finish. Observe those fingers here without delaying ink.
+    var prepareFingerUndo: (() -> (() -> Void)?)?
+    private var fingerUndo: (() -> Void)?
+    private var firstTapEnd: TimeInterval?
+    private var tapStart = CGPoint.zero
+    private var tapTime: TimeInterval = 0
+    private var secondTap = false
+
+    private func cancelTap() {
+        fingerUndo = nil
+        firstTapEnd = nil
+        secondTap = false
+    }
+
+    private func beginTap(_ touch: UITouch) {
+        let point = touch.location(in: nil)
+        secondTap = firstTapEnd.map { touch.timestamp - $0 < 0.34 } == true
+            && hypot(point.x - tapStart.x, point.y - tapStart.y) < 32
+        if !secondTap { fingerUndo = prepareFingerUndo?() }
+        firstTapEnd = nil
+        tapTime = touch.timestamp
+        tapStart = point
+    }
+
+    private func checkTap(_ touch: UITouch, ended: Bool) {
+        guard let undo = fingerUndo else { return }
+        let point = touch.location(in: nil)
+        guard touch.timestamp - tapTime < 0.28,
+              hypot(point.x - tapStart.x, point.y - tapStart.y) < 9 else {
+            cancelTap()
+            return
+        }
+        guard ended else { return }
+        let session = startDate
+        if secondTap {
+            cancelTap()
+            // Allow PencilKit to finish publishing the second dot first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, self.startDate == session, self.view != nil else { return }
+                undo()
+            }
+        } else {
+            firstTapEnd = touch.timestamp
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                if self?.startDate == session { self?.cancelTap() }
+            }
+        }
+    }
+
+    var pencilOnly = false
     private(set) var samples: [StrokeSample] = []
     private(set) var isTracking = false
     private(set) var wasCancelled = false
@@ -234,7 +310,23 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard tracked == nil, let touch = touches.first else { return }
+        if tracked != nil {
+            cancelTap()
+            if touches.contains(where: { $0.type == .direct }) { onModifierTouch?() }
+            return
+        }
+        // A finger can constrain a held Pencil oval even in Pencil-only
+        // mode. A finger on its own must never start a stroke in that mode.
+        guard let touch = touches.first(where: { $0.type == .pencil }) ??
+                (pencilOnly ? nil : touches.first) else {
+            touches.forEach { ignore($0, for: event) }
+            return
+        }
+        if touch.type == .direct && touches.count == 1 && !pencilOnly {
+            beginTap(touch)
+        } else {
+            cancelTap()
+        }
         tracked = touch
         samples = []
         wasCancelled = false
@@ -246,18 +338,23 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = tracked, touches.contains(touch) else { return }
+        checkTap(touch, ended: false)
         append(touch, event: event)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = tracked, touches.contains(touch) else { return }
-        append(touch, event: event)
+        checkTap(touch, ended: true)
+        // A lift is not another drawing event. Only use the end sample
+        // for a short flick that never delivered a move.
+        if samples.count < 2 { append(touch, event: event, ending: true) }
         endTime = touch.timestamp
         finish()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = tracked, touches.contains(touch) else { return }
+        cancelTap()
         wasCancelled = true
         endTime = touch.timestamp
         finish()
@@ -278,7 +375,7 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
         isTracking = false
     }
 
-    private func append(_ touch: UITouch, event: UIEvent) {
+    private func append(_ touch: UITouch, event: UIEvent, ending: Bool = false) {
         guard let view else { return }
         let zoom = max((view as? UIScrollView)?.zoomScale ?? 1, 0.0001)
         func sample(_ t: UITouch) -> StrokeSample {
@@ -292,6 +389,7 @@ final class StrokeCaptureRecognizer: UIGestureRecognizer {
         let coalesced = event.coalescedTouches(for: touch) ?? [touch]
         for t in coalesced {
             let s = sample(t)
+            if !samples.isEmpty && LiveStrokeBuilder.isReleaseOnly(s, ending: ending) { continue }
             // Skip exact repeats (no movement, no new pressure).
             if let last = samples.last, last.location == s.location, last.force == s.force { continue }
             samples.append(s)

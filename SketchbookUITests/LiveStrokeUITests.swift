@@ -116,9 +116,9 @@ final class LiveStrokeUITests: XCTestCase {
         }
     }
 
-    /// iPad: the top bar's Undo button, and a one-finger double-tap on the
+    /// The sidebar Undo button and a one-finger double-tap on the
     /// canvas undoes while fingers don't draw.
-    func testTopBarUndoAndDoubleTapUndo() throws {
+    func testSidebarUndoAndDoubleTapUndo() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
         app.launchArguments += ["-fingerDrawing", "YES"]
@@ -128,11 +128,27 @@ final class LiveStrokeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Create"].waitForExistence(timeout: 5))
         app.buttons["Create"].firstMatch.tap()
         sleep(2)
-        let undo = app.buttons["topUndo"].firstMatch
-        guard undo.waitForExistence(timeout: 3) else { throw XCTSkip("the top-bar Undo is iPad only") }
+        let undo = app.buttons["Undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4))
         XCTAssertFalse(undo.isEnabled)
 
         let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let frame = canvas.frame
+            openLayers(app)
+            let close = app.buttons["Close Layers"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 4))
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.6)).tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(canvas.frame, frame)
+            XCTAssertFalse(undo.isEnabled, "The dismissal must not leave a dot")
+            app.buttons["Show panel"].firstMatch.tap()
+            let quick = app.staticTexts["Quick Tools"].firstMatch
+            XCTAssertTrue(quick.waitForExistence(timeout: 4))
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            XCTAssertTrue(quick.waitForNonExistence(timeout: 3))
+            XCTAssertFalse(undo.isEnabled)
+        }
         for y in [0.35, 0.55] {
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y))
                 .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y + 0.05)),
@@ -144,8 +160,26 @@ final class LiveStrokeUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(undo.isEnabled, "one stroke should be left")
 
+        // A double-tap must not create two dots or consume extra undo steps.
+        let target = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        target.doubleTap()
+        sleep(1)
+        XCTAssertFalse(undo.isEnabled, "Finger Drawing double-tap must undo without dots")
+        let redo = app.buttons["Redo"].firstMatch
+        XCTAssertTrue(redo.isEnabled)
+        redo.tap()
+        sleep(1)
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertTrue(redo.isEnabled, "The earlier sidebar Undo must still be redoable")
+        redo.tap()
+        sleep(1)
+        XCTAssertFalse(redo.isEnabled, "Only the two original strokes should be redoable")
+        undo.tap()
+        sleep(1)
+        XCTAssertTrue(undo.isEnabled, "One stroke should remain for Pencil-only mode")
         // Fingers stop drawing → a one-finger double-tap undoes.
         app.buttons["More options"].firstMatch.tap()
+        app.buttons["actions-Prefs"].firstMatch.tap()
         let finger = app.buttons["Finger Drawing: On"].firstMatch
         XCTAssertTrue(finger.waitForExistence(timeout: 3))
         finger.tap()
@@ -153,6 +187,7 @@ final class LiveStrokeUITests: XCTestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).doubleTap()
         sleep(1)
         XCTAssertFalse(undo.isEnabled, "double-tap should undo the last stroke")
+        XCTAssertTrue(app.buttons["Redo"].firstMatch.isEnabled)
     }
 
     /// Actions → Pressure and Smoothing: the curve editor takes a new point
@@ -169,6 +204,7 @@ final class LiveStrokeUITests: XCTestCase {
         sleep(2)
 
         app.buttons["More options"].firstMatch.tap()
+        app.buttons["actions-Prefs"].firstMatch.tap()
         let item = app.buttons["Pressure and Smoothing"].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 3))
         item.tap()

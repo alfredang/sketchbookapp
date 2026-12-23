@@ -54,7 +54,7 @@ final class SmudgeRecognizer: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         if let tracked {
             // Another touch joined: early on it's a pinch / two-finger tap.
-            if event.timestamp - beganAt < pinchWindow {
+            if tracked.type != .pencil && event.timestamp - beganAt < pinchWindow {
                 onEnd?(true)
                 self.tracked = nil
                 state = .cancelled
@@ -82,7 +82,11 @@ final class SmudgeRecognizer: UIGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let tracked, touches.contains(tracked) else { return }
-        onMove?([sample(tracked)])
+        // Keep the last coalesced contact samples without drawing a tail
+        // to an airborne Pencil position.
+        let samples = (event.coalescedTouches(for: tracked) ?? [tracked])
+            .filter { $0.type != .pencil || $0.maximumPossibleForce == 0 || $0.force > 0 }
+        if !samples.isEmpty { onMove?(samples.map(sample)) }
         onEnd?(false)
         self.tracked = nil
         state = .ended

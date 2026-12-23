@@ -185,26 +185,13 @@ enum LayerCompositor {
         return result
     }
 
-    /// Small preview of ONE layer (for the layers panel). Transparent areas
-    /// show the paper colour so ink reads naturally at thumbnail size.
-    static func renderLayerThumb(_ layer: Layer, canvasSize: CGSize, backgroundHex: String,
+    /// Preserve alpha so empty areas are distinct from white paint.
+    static func renderLayerThumb(_ layer: Layer, canvasSize: CGSize,
                                  maxDimension: CGFloat = 96) -> UIImage {
         let ratio = min(maxDimension / canvasSize.width, maxDimension / canvasSize.height, 1)
-        let target = CGSize(width: max(canvasSize.width * ratio, 1),
-                            height: max(canvasSize.height * ratio, 1))
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 2   // crisp on retina at thumbnail size
         var result = UIImage()
-        // Light traits: in Dark Mode PencilKit inverts ink colours (black →
-        // white), which blanks the thumbnail on its light paper.
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            result = UIGraphicsImageRenderer(size: target, format: format).image { ctx in
-                let rect = CGRect(origin: .zero, size: target)
-                UIColor(hex: backgroundHex).setFill()
-                ctx.cgContext.fill(rect)
-                renderLayerRaw(layer, size: canvasSize, scale: ratio)
-                        .draw(in: rect, blendMode: .normal, alpha: layer.opacity)
-            }
+            result = renderLayerRaw(layer, size: canvasSize, scale: ratio * 2)
         }
         return result
     }

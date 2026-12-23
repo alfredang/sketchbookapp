@@ -74,6 +74,16 @@ struct BrushType: Identifiable, Hashable {
 
     static var allCases: [BrushType] { library }
 
+    static func search(_ query: String) -> [BrushType] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return [] }
+        func matches(_ brush: BrushType) -> Bool { brush.title.localizedStandardContains(term) }
+        let studio = StudioBrushSet.all.flatMap { group in
+            group.title.localizedStandardContains(term) ? group.brushes : group.brushes.filter(matches)
+        }
+        return studio + classic.filter { matches($0) || $0.category.rawValue.localizedStandardContains(term) }
+    }
+
     static func brushes(in category: Category) -> [BrushType] {
         classic.filter { $0.category == category }
     }
@@ -192,6 +202,16 @@ struct BrushType: Identifiable, Hashable {
         guard var style = stamp else { return nil }
         style.spacing *= CGFloat(max(settings.spacing, 0.1))
         style.scatter *= CGFloat(max(settings.scatter, 0))
+        style.spacingJitter = settings[.spacingJitter]
+        style.lateralJitter = settings[.lateral]
+        style.linearJitter = settings[.linear]
+        style.falloff = settings[.falloff]
+        style.angle = (style.angle ?? 0) + settings[.angle] * .pi * 2
+        style.hueJitter = max(style.hueJitter, settings[.hue])
+        style.saturationJitter = settings[.saturation]
+        style.brightnessJitter = max(style.brightnessJitter, settings[.brightness])
+        let flow = CGFloat(settings[.flow])
+        style.alpha = (style.alpha.lowerBound * flow)...(style.alpha.upperBound * flow)
         if settings.jitter > 0 {
             let j = CGFloat(settings.jitter)
             let lower = max(style.size.lowerBound * (1 - 0.8 * j), 0.01)

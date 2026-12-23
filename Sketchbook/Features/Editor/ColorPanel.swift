@@ -320,7 +320,7 @@ struct ColorPanel: View {
         } label: {
             Image(systemName: "eyedropper")
                 .font(.title3)
-                .foregroundStyle(vm.eyedropperArmed ? Color.white : Theme.primary)
+                .foregroundStyle(vm.eyedropperArmed ? Theme.onEmber : Theme.emberInk)
                 .frame(width: 44, height: 44)
                 .background(vm.eyedropperArmed ? Theme.primary : Theme.primary.opacity(0.1),
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -340,7 +340,7 @@ struct ColorPanel: View {
                         Image(systemName: m.systemImage).font(.body)
                         Text(m.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
                     }
-                    .foregroundStyle(mode == m ? .white : Theme.ink)
+                    .foregroundStyle(mode == m ? Theme.onEmber : Theme.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(mode == m ? Theme.primary : Theme.surface,
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -607,7 +607,7 @@ struct ColorPanel: View {
                     Text(harmony.title).font(.subheadline.weight(.semibold))
                     Image(systemName: "chevron.down").font(.caption)
                 }
-                .foregroundStyle(Theme.primary)
+                .foregroundStyle(Theme.emberInk)
             }
             .accessibilityLabel("Harmony type, \(harmony.title)")
 

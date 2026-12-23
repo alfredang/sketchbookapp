@@ -81,7 +81,7 @@ struct ShapesPickerContent: View {
                                     Text("Gradient").font(.subheadline).foregroundStyle(Theme.ink)
                                     Spacer()
                                     Text(GradientLibrary.shared.all.first { $0.id == vm.fillGradientID }?.name ?? "My colours")
-                                        .font(.subheadline).foregroundStyle(Theme.primary)
+                                        .font(.subheadline).foregroundStyle(Theme.emberInk)
                                 }
                             }
                             RoundedRectangle(cornerRadius: 6)
@@ -115,7 +115,7 @@ struct ShapesPickerContent: View {
             VStack(spacing: 8) {
                 Image(systemName: kind.systemImage)
                     .font(.system(size: 30, weight: .regular))
-                    .foregroundStyle(selected ? .white : Theme.primary)
+                    .foregroundStyle(selected ? .white : Theme.emberInk)
                 Text(kind.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(selected ? .white : Theme.ink)

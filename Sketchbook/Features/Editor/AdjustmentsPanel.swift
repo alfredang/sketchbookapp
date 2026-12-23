@@ -5,49 +5,58 @@ import UIKit
 /// live preview of the active layer, then Apply (a single undoable step).
 struct AdjustmentsPanel: View {
     @ObservedObject var vm: EditorViewModel
-    /// True when docked in the iPad side panel (no Done button; Apply pops
-    /// back to the list instead of dismissing a sheet).
-    var embedded = false
     @Environment(\.dismiss) private var dismiss
+    let isPopover: Bool
     @State private var path: [SketchAdjustment] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                section("Colour", SketchAdjustment.color)
-                section("Blur", SketchAdjustment.blur)
-                section("Stylize", SketchAdjustment.stylize)
-            }
-            .navigationTitle("Adjustments")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !embedded {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            VStack(spacing: 4) {
+                HStack {
+                    Text("Adjustments").font(.title2.bold())
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2)
+                            .foregroundStyle(Theme.mutedInk).frame(width: 44, height: 44)
+                    }.accessibilityLabel("Close Adjustments")
                 }
-            }
-            .navigationDestination(for: SketchAdjustment.self) { adj in
-                AdjustmentDetail(vm: vm, adjustment: adj) {
-                    if embedded { path.removeAll() } else { dismiss() }
+                .padding(.leading, 14)
+                ScrollView {
+                    VStack(spacing: 10) {
+                        group([.hsb, .colorBalance, .curves, .gradientMap])
+                        group(SketchAdjustment.blur)
+                        group([.noise, .sharpen, .bloom, .glitch, .halftone, .chromaticAberration])
+                        group([.liquify, .clone])
+                        group([.opacity, .gradientFill])
+                    }.padding(.bottom, 12)
                 }
+                .accessibilityIdentifier("adjustmentList")
+            }
+            .font(.body)
+            .foregroundStyle(Theme.ink)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.top, 10)
+            .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SketchAdjustment.self) { adjustment in
+                AdjustmentDetail(vm: vm, adjustment: adjustment) { dismiss() }
+                    .toolbar(.visible, for: .navigationBar)
             }
         }
+        .frame(width: isPopover ? 352 : nil, height: isPopover ? 744 : nil)
     }
 
-    private func section(_ title: String, _ items: [SketchAdjustment]) -> some View {
-        Section(title) {
-            ForEach(items) { adj in
-                NavigationLink(value: adj) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(adj.title).foregroundStyle(Theme.ink)
-                            Text(adj.subtitle).font(.caption).foregroundStyle(Theme.mutedInk)
-                        }
-                    } icon: {
-                        Image(systemName: adj.systemImage).foregroundStyle(Theme.primary)
-                    }
+    private func group(_ items: [SketchAdjustment]) -> some View {
+        ActionGroup {
+            ForEach(items) { item in
+                if item != items.first { Divider() }
+                Button { path.append(item) } label: {
+                    Text(item.title)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel(adj.title)
-                .accessibilityHint(adj.subtitle)
+                .accessibilityHint(item.subtitle)
             }
         }
     }
@@ -99,7 +108,7 @@ struct AdjustmentDetail: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .background(Theme.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onEmber)
                     }
                     .accessibilityIdentifier("applyAdjustment")
                 }
@@ -185,7 +194,7 @@ struct AdjustmentDetail: View {
                                     .stroke(selected ? Theme.primary : Theme.ink.opacity(0.12),
                                             lineWidth: selected ? 3 : 1))
                             Text(g.name).font(.caption2).lineLimit(1)
-                                .foregroundStyle(selected ? Theme.primary : Theme.mutedInk)
+                                .foregroundStyle(selected ? Theme.emberInk : Theme.mutedInk)
                                 .frame(width: 64)
                         }
                         .contentShape(Rectangle())

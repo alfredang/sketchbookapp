@@ -37,7 +37,7 @@ struct FeedbackView: View {
                 Button(action: send) {
                     Label("Send via WhatsApp", systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onEmber)
                         .padding(.vertical, 14)
                         .background(canSend ? Theme.primary : Theme.mutedInk, in: Capsule())
                 }

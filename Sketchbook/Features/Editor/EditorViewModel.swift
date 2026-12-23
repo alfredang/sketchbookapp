@@ -46,11 +46,13 @@ final class EditorViewModel: ObservableObject {
     @Published var color: Color = .black { didSet { syncPendingShapeStyle() } }
     @Published var width: CGFloat = EditorViewModel.defaultBrushSize { didSet { syncPendingShapeStyle() } }
     @Published var eraseWidth: CGFloat = 24
-    /// Erase with a brush (Procreate-style, 1.12). nil = the Standard eraser
-    /// (PencilKit's vector eraser: strokes stay editable). Otherwise the
-    /// eraser paints with this library brush (its shape, texture, dynamics
-    /// and effects) and the stroke's alpha is cut out of the layer
-    /// (`eraseWithStrokes`). Persisted by brush id.
+    @Published var editableEraser = false
+    // Match the rounded percentage in the sidebar. A saved brush can have
+    // grain, scatter or partial alpha even with a fully opaque ink colour.
+    // At a displayed 100% bypass that mask entirely, including for stamps.
+    var cleanErase: Bool { toolMode == .erase && !editableEraser && !isBrushErasing }
+    var hasEraserTexture: Bool { eraserBrush != nil && !editableEraser }
+    /// The remembered tip is used only for partial-strength erasing.
     @Published var eraserBrush: BrushType? = EditorViewModel.savedEraserBrush {
         didSet {
             UserDefaults.standard.set(eraserBrush?.rawValue ?? "", forKey: "eraserBrush")
@@ -138,6 +140,9 @@ final class EditorViewModel: ObservableObject {
     @Published var lastSavedAt: Date?
 
     // MARK: 1.8 studio state
+    @Published var autoRoundEnabled = UserDefaults.standard.object(forKey: "autoRoundLoops") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoRoundEnabled, forKey: "autoRoundLoops") }
+    }
     /// Shape Snap on/off (hold at the end of a stroke to snap it).
     @Published var shapeSnapEnabled: Bool = UserDefaults.standard.bool(forKey: "shapeSnap") {
         didSet { UserDefaults.standard.set(shapeSnapEnabled, forKey: "shapeSnap") }
@@ -207,6 +212,33 @@ final class EditorViewModel: ObservableObject {
         scheduleAutosave()
     }
 
+    /// A finger tap may paint or erase before UIKit recognises a double-tap.
+    /// Keep the original history (including Redo) until the gesture resolves.
+    func prepareFingerUndo() -> () -> Void {
+        let before = document
+        let past = undoStack
+        let future = redoStack
+        return { [weak self] in
+            guard let self, document.currentPageIndex == before.currentPageIndex,
+                  document.layers.indices.contains(activeIndex),
+                  before.layers.indices.contains(activeIndex),
+                  document.layers[activeIndex].id == before.layers[activeIndex].id else { return }
+            let tutorial = document.tutorial
+            document = before
+            document.tutorial = tutorial
+            undoStack = past
+            redoStack = future
+            if canUndo {
+                undo()
+            } else {
+                invalidateLayerImage(nil)
+                pageThumbCache.removeAll()
+                layerThumbCache.removeAll()
+                scheduleAutosave()
+            }
+        }
+    }
+
     func undo() {
         // An uncommitted selection transform is the most recent change:
         // undo discards it instead of stepping the document back.
@@ -273,6 +305,20 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
+    private struct LastBrush: Codable {
+        let id: String
+        let grade: PencilGrade?
+        let width: CGFloat
+        let opacity: Double
+    }
+
+    func rememberBrush() {
+        let value = LastBrush(id: brush.id, grade: pencilGrade, width: width, opacity: brushOpacity)
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: SettingsKey.lastBrush)
+        }
+    }
+
     init(document: SketchDocument) {
         var document = document
         // Layer groups: migrate pre-1.12 group labels, keep groups together.
@@ -306,6 +352,16 @@ final class EditorViewModel: ObservableObject {
             self.pencilGrade = grade
             self.width = grade.width
             self.color = grade.color
+        }
+        if let data = defaults.data(forKey: SettingsKey.lastBrush),
+           let saved = try? JSONDecoder().decode(LastBrush.self, from: data),
+           let restored = BrushType(rawValue: saved.id) {
+            brush = restored
+            brushSettings = BrushSettingsStore.settings(for: restored)
+            pencilGrade = restored == .pencil ? saved.grade : nil
+            color = pencilGrade?.color ?? .black
+            width = min(60, max(1, saved.width))
+            brushOpacity = min(1, max(0, saved.opacity))
         }
         #if DEBUG
         startBrushSweepIfRequested()
@@ -359,7 +415,7 @@ final class EditorViewModel: ObservableObject {
             // Strokes were only added (not edited/erased) when the existing ones are
             // unchanged. Compare stroke identity cheaply — `PKDrawing ==` on a rebuilt
             // drawing is not reliable.
-            let appended = newValue.strokes.count > old.strokes.count
+            let appended = toolMode != .erase && newValue.strokes.count > old.strokes.count
                 && zip(old.strokes, newValue.strokes).allSatisfy { a, b in
                     a.path.creationDate == b.path.creationDate && a.path.count == b.path.count
                         && a.transform == b.transform && a.ink.color == b.ink.color
@@ -384,7 +440,9 @@ final class EditorViewModel: ObservableObject {
     // MARK: - Tool
 
     /// The eraser paints with a library brush (see `eraserBrush`).
-    var isBrushErasing: Bool { toolMode == .erase && eraserBrush != nil }
+    var isBrushErasing: Bool {
+        toolMode == .erase && hasEraserTexture && (eraseOpacity * 100).rounded() < 100
+    }
 
     /// The brush the active tool paints with: the eraser's brush while
     /// brush-erasing, else the drawing brush.
@@ -444,7 +502,7 @@ final class EditorViewModel: ObservableObject {
             }
             return brush.tool(color: inkColor, width: width, settings: brushSettings)
         case .erase:
-            if let b = eraserBrush, !b.isStamp {
+            if isBrushErasing, let b = eraserBrush, !b.isStamp {
                 return b.tool(color: activeInkColor, width: activeBrushSize, settings: eraserBrushSettings)
             }
             return PKEraserTool(.bitmap, width: eraseWidth)
@@ -475,16 +533,30 @@ final class EditorViewModel: ObservableObject {
         let effects = solid ? [] : settings.effects(for: brush)
         let dynamics = settings.dynamics(for: brush)
         let guide = assist
-        let snapOn = shapeSnapEnabled && guide == nil
+        let snapOn = shapeSnapEnabled && toolMode == .draw && guide == nil
+        let roundLoops = autoRoundEnabled && toolMode == .draw && guide == nil
         let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
-        if guide == nil && effects.isEmpty && !snapOn && factor == 1 { return nil }
+        if !solid && settings.studioActive(for: brush) {
+            return { strokes, _ in strokes.flatMap {
+                let adjusted = guide?.project($0) ?? $0
+                let raw = factor > 1 ? adjusted.broadened(by: factor) : adjusted
+                let path = roundLoops ? StrokeProcessing.roundLoop(raw) ?? raw : raw
+                return BrushStudioEngine.paint(path,
+                                        brush: brush, settings: settings, absolute: false)
+            } }
+        }
+        if guide == nil && effects.isEmpty && !snapOn && !roundLoops && factor == 1 { return nil }
         return { [weak self] strokes, toolUp in
             var out: [PKStroke] = []
+            var rounded = false
             var snapped: ShapeRecognizer.Kind?
             for original in strokes {
                 let adjusted = guide?.project(original) ?? original
                 let stroke = factor > 1 ? adjusted.broadened(by: factor) : adjusted
-                if snapOn,
+                if roundLoops, let loop = StrokeProcessing.roundLoop(stroke) {
+                    out.append(loop)
+                    rounded = true
+                } else if snapOn,
                    StrokeProcessing.endHoldDuration(stroke, toolUp: toolUp) >= StrokeProcessing.snapHoldDuration,
                    let (shape, kind) = StrokeProcessing.snap(stroke) {
                     out.append(shape)
@@ -510,7 +582,7 @@ final class EditorViewModel: ObservableObject {
                     self?.showToast("Shape Snap: \(kind.title)")
                 }
             }
-            if guide == nil && snapped == nil && effects.isEmpty && factor == 1 { return nil }
+            if guide == nil && !rounded && snapped == nil && effects.isEmpty && factor == 1 { return nil }
             if !effects.isEmpty { out = StrokeEffects.apply(effects, to: out) }
             return out
         }
@@ -525,80 +597,10 @@ final class EditorViewModel: ObservableObject {
         let solid = drawsSolidColour
         let brush = activeBrush
         let settings = activeBrushSettings
-        let effects = solid ? [] : settings.effects(for: brush)
-        let dynamics = settings.dynamics(for: brush)
-        let guide = assist
-        let snapOn = shapeSnapEnabled && guide == nil
-        let ink = PKInk(tool.inkType, color: tool.color)
-        let native = ink.keepsNativePoints
         let factor = solid ? 1 : brush.broadScale(activeBrushSize, settings: settings, canvasSize: document.canvasSize)
-        let direct = guide == nil && effects.isEmpty && factor == 1
-        let replacing = effects.contains(where: \.replacesLine)
-        // A brush eraser always needs the overlay: its preview reveals what
-        // lies beneath the stroke (PencilKit's own ink is hidden).
-        let erasing = isBrushErasing
-        if direct && !snapOn && !erasing { return nil }
-        let base = LiveStrokeBuilder.baseWidth(ink: tool.inkType, toolWidth: tool.width)
-        /// The line PencilKit draws (and commits), rebuilt for the preview
-        /// while erasing hides it. Textured inks get the rebuild compensation.
-        func previewLine(_ raw: PKStroke, _ date: Date) -> [PKStroke] {
-            guard erasing else { return [] }
-            return [native ? PKStroke.rebuilt(ink: ink, points: Array(raw.path), creationDate: date) : raw]
-        }
-
-        // PencilKit's ink stays visible unless the app redraws the whole line.
-        let hides = guide != nil || erasing || factor > 1 || (!direct && (!native || replacing))
-        return LiveStrokePipeline(hidesInk: hides) { [weak self] samples, now, date, final in
-            let input = LiveStrokeBuilder.stroke(from: samples, ink: ink, base: base, creationDate: date,
-                                               feel: PenFeelStore.current)
-            let sampled = guide?.project(input) ?? input
-            let raw = factor > 1 ? sampled.broadened(by: factor, respondToPressure: native || brush.drawsDirect) : sampled
-            let seed = StrokeRandom.seed(for: samples.first?.location ?? .zero)
-            return StrokeRandom.seeded(seed) {
-                if snapOn, samples.count > 2,
-                   LiveStrokeBuilder.holdDuration(samples, now: now) >= StrokeProcessing.snapHoldDuration,
-                   let (shape, kind) = StrokeProcessing.snap(raw) {
-                    if final {
-                        Task { @MainActor in
-                            Haptics.select()
-                            self?.showToast("Shape Snap: \(kind.title)")
-                        }
-                    }
-                    let out = effects.isEmpty ? [shape] : StrokeEffects.apply(effects, to: [shape])
-                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: kind)
-                }
-                if guide != nil && (solid || brush.drawsDirect || native) {
-                    let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
-                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
-                }
-                if (factor > 1 || settings.hasTexture) && !solid && (brush.drawsDirect || native) {
-                    let out = effects.isEmpty ? [raw] : StrokeEffects.apply(effects, to: [raw])
-                    return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
-                }
-                if direct {
-                    // PencilKit draws the stroke; nothing to add or replace.
-                    return LiveStrokeOutput(strokes: [], replacesLine: false, snapped: nil,
-                                            preview: previewLine(raw, date))
-                }
-                if native {
-                    // PencilKit draws the textured line itself; the overlay
-                    // adds the effect's extras (or replaces the line).
-                    let out = StrokeEffects.apply(effects, to: [raw])
-                    if replacing { return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil) }
-                    let extras = out.filter { $0.ink.color != raw.ink.color || $0.path.count != raw.path.count }
-                    return LiveStrokeOutput(strokes: extras, replacesLine: false, snapped: nil,
-                                            preview: previewLine(raw, date))
-                }
-                let smoothed = StrokeProcessing.smooth(raw, amount: settings.smoothing)
-                let processed = BrushDynamicsEngine.apply(smoothed, dynamics, taper: settings.taper,
-                                                          absolutePressure: true)
-                #if DEBUG
-                if final { StrokeDiagnostics.dump([("raw", raw), ("smoothed", smoothed), ("processed", processed)]) }
-                #endif
-                let out = StrokeEffects.apply(effects, to: [processed])
-                return LiveStrokeOutput(strokes: out, replacesLine: true, snapped: nil)
-            }
-        }
+        return BrushStudioEngine.pipeline(brush: brush, settings: settings, tool: tool, factor: factor,
+                                          solid: solid, erasing: isBrushErasing, snap: shapeSnapEnabled,
+                                          autoRound: autoRoundEnabled && toolMode == .draw, guide: assist)
     }
 
     // MARK: - Vector shapes
@@ -709,6 +711,7 @@ final class EditorViewModel: ObservableObject {
         // Keep the current size so it acts as a persistent global default
         // (starts at `defaultBrushSize`); switching brushes no longer resets it.
         pencilGrade = nil
+        rememberBrush()
         toolMode = .draw
         Haptics.select()
     }
@@ -719,6 +722,7 @@ final class EditorViewModel: ObservableObject {
         width = grade.width
         color = grade.color
         pencilGrade = grade
+        rememberBrush()
         toolMode = .draw
         Haptics.select()
     }
@@ -730,9 +734,11 @@ final class EditorViewModel: ObservableObject {
         Haptics.select()
     }
 
-    /// Pick the eraser's brush (nil = Standard vector eraser) and switch to
+    /// Pick the eraser's brush (nil = Standard eraser) and switch to
     /// the eraser.
-    func selectEraserBrush(_ b: BrushType?) {
+    func selectEraserBrush(_ b: BrushType?, editable: Bool = false) {
+        editableEraser = editable
+        if b == nil { eraseOpacity = 1 }
         eraserBrush = b
         toolMode = .erase
         Haptics.select()
@@ -741,7 +747,7 @@ final class EditorViewModel: ObservableObject {
     /// Procreate's long-press on the eraser: erase with the current brush.
     func eraseWithCurrentBrush() {
         selectEraserBrush(brush)
-        showToast("Erasing with \(brush.title)")
+        showToast(cleanErase ? "Clean erase • Lower opacity for texture" : "Erasing with \(brush.title)")
     }
 
     // MARK: - Finger drawing
@@ -880,8 +886,7 @@ final class EditorViewModel: ObservableObject {
         guard document.layers.indices.contains(index) else { return UIImage() }
         let layer = document.layers[index]
         if let cached = layerThumbCache[layer.id] { return cached }
-        let img = LayerCompositor.renderLayerThumb(layer, canvasSize: document.canvasSize,
-                                                   backgroundHex: document.backgroundHex)
+        let img = LayerCompositor.renderLayerThumb(layer, canvasSize: document.canvasSize)
         layerThumbCache[layer.id] = img
         return img
     }
@@ -955,17 +960,22 @@ final class EditorViewModel: ObservableObject {
 
     func addLayer() {
         guard ensureLayerRoom() else { return }
+        commitPendingShape()
+        commitSelection()
         snapshot()
-        var layer = Layer(name: "Layer \(document.layers.count + 1)")
-        // In a group, a new layer goes just above the active one, in its group.
-        if document.layers.indices.contains(activeIndex), let g = document.layers[activeIndex].groupID {
-            layer.groupID = g
-            document.layers.insert(layer, at: activeIndex + 1)
-            document.activeLayerIndex = activeIndex + 1
-            return
+        insertAboveActive(Layer(name: "Layer \(document.layers.count + 1)"))
+    }
+
+    func insertAboveActive(_ newLayer: Layer) {
+        var layer = newLayer
+        let at = min(activeIndex + 1, document.layers.count)
+        if document.layers.indices.contains(activeIndex) {
+            layer.groupID = document.layers[activeIndex].groupID
+            let chain = document.pages[currentPage].groupChain(layer.groupID)
+            for group in chain where group.isCollapsed { toggleGroupCollapsed(group.id) }
         }
-        document.layers.append(layer)
-        document.activeLayerIndex = document.layers.count - 1
+        document.layers.insert(layer, at: at)
+        document.activeLayerIndex = at
     }
 
     func duplicateActiveLayer() { duplicateLayer(at: activeIndex) }
@@ -1179,11 +1189,11 @@ final class EditorViewModel: ObservableObject {
     /// Insert an image (from Photos or Files) as a NEW content layer, scaled to
     /// fit within the canvas and centred. Unlike a tracing reference it is part
     /// of the artwork and included in exports. One undo step.
-    func insertImage(_ image: UIImage) {
+    func insertImage(_ image: UIImage, preserveCanvasSize: Bool = false) {
         guard image.size.width > 0, image.size.height > 0, ensureLayerRoom() else { return }
         snapshot()
         let size = document.canvasSize
-        let ratio = min(size.width * 0.85 / image.size.width,
+        let ratio = preserveCanvasSize && image.size == size ? 1 : min(size.width * 0.85 / image.size.width,
                         size.height * 0.85 / image.size.height, 1)
         let target = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
         let origin = CGPoint(x: (size.width - target.width) / 2,
@@ -1197,8 +1207,7 @@ final class EditorViewModel: ObservableObject {
         var layer = Layer(name: "Image \((document.layers.filter { $0.image != nil }.count) + 1)",
                           imageData: composed.pngData())
         layer.imageModifiedAt = Date()
-        document.layers.append(layer)
-        document.activeLayerIndex = document.layers.count - 1
+        insertAboveActive(layer)
         Haptics.select()
     }
 
@@ -1223,7 +1232,7 @@ final class EditorViewModel: ObservableObject {
         let brushSize = brushDiameter / max(displayScale, 0.0001)
         let new = StampEngine.scatter(style, from: lastSprinklePoint, to: point,
                                       brushSize: brushSize,
-                                      color: activeInkColor.multiplyingAlpha(activeBrush.inkOpacity(settings)))
+                                      color: activeInkColor.multiplyingAlpha(activeBrush.inkOpacity(settings)), emitted: particles.count)
         guard !new.isEmpty || lastSprinklePoint == nil else { return }
         lastSprinklePoint = point
         particles.append(contentsOf: StampEngine.prepared(new, pixelScale: displayScale * UIScreen.main.scale))

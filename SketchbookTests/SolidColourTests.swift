@@ -4,6 +4,23 @@ import SwiftUI
 @testable import Sketchbook
 
 final class SolidColourTests: XCTestCase {
+    func testStudioCoverageAndGrungeSearch() {
+        let sets = StudioBrushSet.all.filter { $0.id != "landscape" }
+        XCTAssertEqual(sets.count, 18)
+        for group in sets {
+            XCTAssertGreaterThanOrEqual(group.brushes.count, 10, group.title)
+            let results = Set(BrushType.search(group.title))
+            XCTAssertTrue(Set(group.brushes).isSubset(of: results))
+        }
+        XCTAssertEqual(StudioBrushSet.grungeSet.brushes.count, 14)
+        XCTAssertTrue(BrushType.search("  GRUNGE ").contains { $0.title == "Worn Linen" })
+        XCTAssertEqual(BrushType.search("screen press").first?.id, "studio.grunge.screen-press")
+        for brush in StudioBrushSet.grungeSet.brushes {
+            _ = BrushPreviewRenderer.image(for: brush, color: .magenta, size: CGSize(width: 243, height: 48))
+            XCTAssertGreaterThan(BrushPreviewRenderer.lastStats.0, 0, brush.title)
+        }
+    }
+
     func testLandscapeBrushCoverageAndStamps() throws {
         let set = try XCTUnwrap(StudioBrushSet.all.first { $0.id == "landscape" })
         XCTAssertEqual(set.brushes.count, 5)
@@ -48,6 +65,10 @@ final class SolidColourTests: XCTestCase {
     @MainActor
     func testSolidCoverageAcrossPresetsDrawsDirect() throws {
         let vm = EditorViewModel(document: SketchDocument())
+        let defaults = UserDefaults.standard
+        let prior = defaults.object(forKey: "autoRoundLoops")
+        defer { defaults.set(prior, forKey: "autoRoundLoops") }
+        vm.autoRoundEnabled = false
         vm.shapeSnapEnabled = false
         vm.color = Color(hex: "#C6B0F2").opacity(0.25)
         vm.brushOpacity = 0.3

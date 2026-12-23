@@ -11,7 +11,7 @@ struct NewSketchSheet: View {
     @State private var template: TemplateKind = .blank
     @State private var landscape = true
     @State private var category: CanvasCategory = .popular
-    @State private var spec: CanvasSpec = CanvasPresets.standard
+    @State private var spec: CanvasSpec = UIDevice.current.userInterfaceIdiom == .pad ? CanvasPresets.workspace : CanvasPresets.standard
     @State private var mySizes: [CanvasSpec] = CustomCanvasStore.load()
     @State private var profile: RGBProfile = .sRGB
     @State private var paper: PaperColor = .white
@@ -109,7 +109,7 @@ struct NewSketchSheet: View {
                         Text(c.title)
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .foregroundStyle(category == c ? Color.white : Theme.ink)
+                            .foregroundStyle(category == c ? Theme.onEmber : Theme.ink)
                             .background(category == c ? Theme.primary : Theme.surface, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -120,15 +120,20 @@ struct NewSketchSheet: View {
         }
     }
 
-    private var listed: [CanvasSpec] { category == .mine ? mySizes : category.presets }
+    private var listed: [CanvasSpec] {
+        if category == .popular && UIDevice.current.userInterfaceIdiom == .pad {
+            return [CanvasPresets.workspace] + category.presets
+        }
+        return category == .mine ? mySizes : category.presets
+    }
 
     private var canvasList: some View {
         VStack(spacing: 0) {
             Button { showCustom = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "plus.rectangle.on.rectangle")
-                        .font(.title3).foregroundStyle(Theme.primary).frame(width: 44)
-                    Text("Custom Size…").foregroundStyle(Theme.primary)
+                        .font(.title3).foregroundStyle(Theme.emberInk).frame(width: 44)
+                    Text("Custom Size…").foregroundStyle(Theme.emberInk)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.mutedInk)
                 }
@@ -194,7 +199,7 @@ struct CanvasSpecRow: View {
                 .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.mutedInk)
             Image(systemName: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.primary)
+                .foregroundStyle(Theme.emberInk)
                 .opacity(isSelected ? 1 : 0)
         }
         .padding(.vertical, 8).padding(.horizontal, 12)
@@ -399,7 +404,7 @@ struct TemplateChip: View {
         VStack(spacing: 8) {
             Image(systemName: kind.systemImage)
                 .font(.title2)
-                .foregroundStyle(isSelected ? .white : Theme.primary)
+                .foregroundStyle(isSelected ? Theme.onEmber : Theme.emberInk)
                 .frame(width: 56, height: 56)
                 .background(isSelected ? Theme.primary : Theme.surface,
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))

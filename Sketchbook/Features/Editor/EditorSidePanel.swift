@@ -2,13 +2,12 @@ import SwiftUI
 
 /// Tabs available in the iPad right-side panel.
 enum SidePanelTab: String, CaseIterable, Identifiable {
-    case brush, shapes, adjust, color, layers
+    case brush, shapes, color, layers
     var id: String { rawValue }
     var systemImage: String {
         switch self {
         case .brush: return "paintbrush.pointed.fill"
         case .shapes: return "square.on.circle"
-        case .adjust: return "wand.and.stars"
         case .color: return "paintpalette.fill"
         case .layers: return "square.3.layers.3d"
         }
@@ -17,73 +16,46 @@ enum SidePanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .brush: return "Brushes"
         case .shapes: return "Shapes"
-        case .adjust: return "Adjustments"
         case .color: return "Color"
         case .layers: return "Layers"
         }
     }
 }
 
-/// Collapsible, tabbed inspector shown on the right on iPad. Lets the user
-/// switch brushes, pick colors, and manage layers without leaving the canvas.
-/// Collapse it to focus on the sketch; expand it to access the tools.
+/// Overlaid on the canvas so switching tools preserves the viewport.
 struct EditorSidePanel: View {
     @ObservedObject var vm: EditorViewModel
-    @Binding var tab: SidePanelTab
+    let tab: SidePanelTab
     var onCollapse: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(width: 340)
-        .background(Theme.background)
-        .overlay(Divider(), alignment: .leading)
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Button(action: onCollapse) {
-                Image(systemName: "chevron.right")
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .help("Collapse panel")
-
-            Spacer()
-
-            HStack(spacing: 4) {
-                ForEach(SidePanelTab.allCases) { t in
-                    Button { tab = t } label: {
-                        Image(systemName: t.systemImage)
-                            .font(.body)
-                            .foregroundStyle(tab == t ? .white : Theme.ink)
-                            .frame(width: 44, height: 36)
-                            .background(tab == t ? Theme.primary : .clear,
-                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .help(t.title)
-                    .accessibilityLabel(t.title)
+            HStack {
+                Label(tab.title, systemImage: tab.systemImage).font(.headline)
+                Spacer()
+                Button(action: onCollapse) {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
                 }
+                .accessibilityLabel("Close \(tab.title)")
             }
+            .padding(.leading, 16)
+            Divider()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Theme.surface)
+        .frame(width: tab == .brush ? 444 : 340)
+        .frame(maxHeight: 740)
+        .background(Theme.background)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
     }
 
     @ViewBuilder
     private var content: some View {
         switch tab {
         case .brush:
-            BrushPickerContent(vm: vm).background(Theme.background)
+            BrushPickerContent(vm: vm, onPick: onCollapse).background(Theme.background)
         case .shapes:
             ShapesPickerContent(vm: vm)
-        case .adjust:
-            AdjustmentsPanel(vm: vm, embedded: true)
         case .color:
             ColorPanel(vm: vm)
         case .layers:

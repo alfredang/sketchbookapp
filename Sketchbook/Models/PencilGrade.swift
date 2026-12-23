@@ -3,7 +3,7 @@ import SwiftUI
 /// Graphite pencil hardness grades. Harder (H) leaves a lighter, thinner line;
 /// softer (B) leaves a darker, broader line. Selecting a grade configures the
 /// pencil ink with the matching darkness and width.
-enum PencilGrade: String, CaseIterable, Identifiable {
+enum PencilGrade: String, CaseIterable, Identifiable, Codable {
     case h2, h, hb, b2, b4, b6
 
     var id: String { rawValue }

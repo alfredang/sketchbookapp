@@ -45,6 +45,7 @@ final class CastUITests: XCTestCase {
             barButton.tap()
         } else {
             app.buttons["More options"].firstMatch.tap()
+            app.buttons["actions-Share"].firstMatch.tap()
             let item = app.buttons["Cast to Screen"].firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: 3))
             item.tap()

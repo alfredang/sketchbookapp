@@ -97,7 +97,7 @@ struct PagesSidebar: View {
                 }
             Text("\(index + 1)")
                 .font(.caption.weight(isCurrent ? .bold : .regular))
-                .foregroundStyle(isCurrent ? Theme.primary : Theme.mutedInk)
+                .foregroundStyle(isCurrent ? Theme.emberInk : Theme.mutedInk)
         }
         .contentShape(Rectangle())
         // onDrag must come BEFORE any tap handling — a plain .onTapGesture on
