@@ -122,8 +122,8 @@ Requirements: **Xcode 16+** (iOS 26 SDK), an iPad or iPad Simulator (iPadOS 17+)
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
-git clone https://github.com/alfredang/sketchbookapp.git
-cd sketchbookapp
+git clone https://github.com/alfredang/lahlahsketchapp.git
+cd lahlahsketchapp
 xcodegen generate            # produces Sketchbook.xcodeproj from project.yml
 open Sketchbook.xcodeproj     # then Run on an iPad / simulator
 ```
