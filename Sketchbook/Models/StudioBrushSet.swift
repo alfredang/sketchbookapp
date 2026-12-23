@@ -10,6 +10,7 @@ struct StudioBrushSet: Identifiable {
     let brushes: [BrushType]
 
     static let all: [StudioBrushSet] = [
+        grungeSet,
         landscapeSet,
         pencilsSet,
         pensSet,
@@ -25,7 +26,6 @@ struct StudioBrushSet: Identifiable {
         letteringSet,
         comicsSet,
         designSet,
-        grungeSet,
         streetartSet,
         digitalSet,
         creativeSet,
@@ -408,7 +408,25 @@ struct StudioBrushSet: Identifiable {
                       ink: .pen, width: 3, opacity: 0.95, effects: [.jagged(amplitude: 0.88, step: 4)]),
     ])
 
-    private static let grungeSet = StudioBrushSet(id: "grunge", title: "Grunge", brushes: [
+    // Fixed diagonal tooth across changing stroke directions, like ink
+    // dragged over woven cloth. Keep particle density bounded on long paths.
+    private static let weave = StampStyle(shapes: [.dash, .cross], spacing: 0.25, scatter: 0.64,
+        perBurst: 3...5, size: 0.15...0.48, alpha: 0.22...0.7,
+        rotationJitter: 0.09, angle: .pi / 4)
+
+    static let grungeSet = StudioBrushSet(id: "grunge", title: "Grunge", brushes: [
+            BrushType("studio.grunge.worn-linen", "Worn Linen", .artistic, "tornado",
+                      ink: .crayon, width: 32, opacity: 0.88,
+                      effects: [.strands(count: 6, spread: 1.25, jitter: 0.11),
+                                .sprinkle(weave, every: 0.29, size: 1)]),
+            BrushType("studio.grunge.carbon-transfer", "Carbon Transfer", .artistic, "tornado",
+                      ink: .pencil, width: 28, opacity: 0.78,
+                      effects: [.sketchy(copies: 2, wobble: 0.29), .sprinkle(specks, every: 0.35, size: 0.8)]),
+            BrushType("studio.grunge.screen-press", "Screen Press", .artistic, "tornado",
+                      ink: .crayon, width: 30, opacity: 0.92, stamp: weave),
+            BrushType("studio.grunge.broken-roller", "Broken Roller", .artistic, "tornado",
+                      ink: .crayon, width: 36, opacity: 0.82,
+                      effects: [.dashed(dash: 1.6, gap: 0.19), .sprinkle(flakes, every: 0.48, size: 0.75)]),
             BrushType("studio.grunge.rusted-edge", "Rusted Edge", .artistic, "tornado",
                       ink: .crayon, width: 17, opacity: 0.74, effects: [.sketchy(copies: 2, wobble: 0.62)]),
             BrushType("studio.grunge.soot-drift", "Soot Drift", .artistic, "tornado",

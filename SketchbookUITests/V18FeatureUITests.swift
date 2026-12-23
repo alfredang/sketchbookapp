@@ -163,14 +163,28 @@ final class V18FeatureUITests: XCTestCase {
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
         settingsButton.tap()
         sleep(1)
+        let spacing = app.sliders["Spacing"].firstMatch
+        XCTAssertTrue(spacing.waitForExistence(timeout: 5))
+        for label in ["Spacing Jitter", "Jitter Lateral", "Jitter Linear", "Fall off"] {
+            XCTAssertTrue(app.sliders[label].firstMatch.exists)
+        }
+        spacing.adjust(toNormalizedSliderPosition: 0.18)
+        let pad = app.descendants(matching: .any)["studioDrawingPad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 4))
+        let start = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.25))
+        start.press(forDuration: 0.15, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)))
+        let clear = app.buttons["Clear"].firstMatch
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: clear)
+        waitForExpectations(timeout: 5)
+        let sample = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        sample.name = "brush-studio-pad"
+        sample.lifetime = .keepAlways
+        add(sample)
+        app.buttons["Properties"].firstMatch.tap()
         let maxSize = app.sliders["Maximum size"].firstMatch
-        XCTAssertTrue(maxSize.waitForExistence(timeout: 5), "no size slider")
+        XCTAssertTrue(maxSize.waitForExistence(timeout: 5))
         reveal(app, maxSize)
         maxSize.adjust(toNormalizedSliderPosition: 0.7)
-        // The Pen draws directly with Apple Pencil (1.11): no Stroke Smoothing
-        // or Taper, which only app-drawn (effect) brushes have.
-        XCTAssertFalse(app.sliders["Stroke Smoothing"].firstMatch.exists,
-                       "a direct brush has no smoothing slider")
         sleep(1)
         shot("02-brush-settings")
         app.navigationBars.buttons["Done"].firstMatch.tap()
@@ -180,6 +194,7 @@ final class V18FeatureUITests: XCTestCase {
         // Re-open: values persisted, then Reset restores defaults.
         app.buttons["Brush Settings"].firstMatch.tap()
         sleep(1)
+        app.buttons["Properties"].firstMatch.tap()
         reveal(app, app.sliders["Maximum size"].firstMatch)
         let v = (app.sliders["Maximum size"].firstMatch.value as? String) ?? ""
         XCTAssertTrue(v.hasPrefix("6") || v.hasPrefix("7"), "maximum size not persisted: \(v)")
@@ -498,6 +513,7 @@ final class V18FeatureUITests: XCTestCase {
         drag(app, from: (0.2, 0.5), to: (0.7, 0.55))
         drag(app, from: (0.2, 0.7), to: (0.7, 0.75))
         app.buttons["More options"].firstMatch.tap()
+        app.buttons["actions-Video"].firstMatch.tap()
         let replay = app.buttons["Replay"].firstMatch
         XCTAssertTrue(replay.waitForExistence(timeout: 3))
         replay.tap()

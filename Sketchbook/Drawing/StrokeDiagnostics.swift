@@ -139,7 +139,7 @@ enum CanvasProbe {
             line += " changed=\(changed)"
         }
         line += "\n"
-        let url = URL(fileURLWithPath: dir)
+        let url = dir == "@temporary" ? FileManager.default.temporaryDirectory : URL(fileURLWithPath: dir)
         try? img.pngData()?.write(to: url.appendingPathComponent("canvas-\(counter)-\(tag).png"))
         let log = url.appendingPathComponent("canvas.txt")
         if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }

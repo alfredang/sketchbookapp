@@ -32,6 +32,7 @@ struct TutorialCard: View {
     @ObservedObject var vm: EditorViewModel
     @AppStorage("tutorialCardCollapsed") private var collapsed = false
     @State private var confirmEnd = false
+    @State private var showReference = false
 
     var body: some View {
         if let tutorial = vm.tutorial, let step = vm.tutorialStep {
@@ -59,7 +60,7 @@ struct TutorialCard: View {
                 Text("Step \(index + 1) / \(tutorial.steps.count)").font(.footnote.weight(.semibold))
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onEmber)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Theme.primary, in: Capsule())
             .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
@@ -71,13 +72,24 @@ struct TutorialCard: View {
     private func card(_ tutorial: Tutorial, step: TutorialStep, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(uiImage: tutorial.image(throughStep: index, size: CGSize(width: 168, height: 168)))
-                    .resizable()
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Theme.mutedInk.opacity(0.25)))
-                    .accessibilityHidden(true)
+                Button { showReference.toggle() } label: {
+                    Image(uiImage: tutorial.image(throughStep: index, size: CGSize(width: 168, height: 168)))
+                        .resizable()
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "plus.magnifyingglass").font(.caption)
+                                .padding(3).background(.regularMaterial, in: Circle())
+                        }
+                }
+                .accessibilityLabel("View finished panda")
+                .popover(isPresented: $showReference) {
+                    Image(uiImage: tutorial.image(throughStep: tutorial.steps.count - 1,
+                                                  size: CGSize(width: 960, height: 960)))
+                        .resizable().scaledToFit().frame(width: 300, height: 300)
+                        .accessibilityLabel(tutorial.title)
+                        .presentationCompactAdaptation(.popover)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Step \(index + 1) of \(tutorial.steps.count)")
                         .font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
@@ -136,7 +148,7 @@ struct TutorialCard: View {
                 if index == tutorial.steps.count - 1 {
                     Button { vm.endTutorial(finished: true) } label: {
                         Label("Finish", systemImage: "checkmark").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onEmber)
                             .padding(.horizontal, 14).padding(.vertical, 7)
                             .background(Theme.primary, in: Capsule())
                     }
@@ -148,7 +160,7 @@ struct TutorialCard: View {
                             Image(systemName: "chevron.right")
                         }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onEmber)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .background(Theme.primary, in: Capsule())
                     }
@@ -169,7 +181,7 @@ struct TutorialCard: View {
                 .font(.footnote.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(on ? .white : Theme.ink)
+                .foregroundStyle(on ? Theme.onEmber : Theme.ink)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(on ? Theme.primary : Theme.mutedInk.opacity(0.14), in: Capsule())
         }
@@ -178,10 +190,17 @@ struct TutorialCard: View {
     }
 }
 
-/// Gallery sheet: pick a tutorial to start a new guided sketch.
-struct TutorialsSheet: View {
-    let onStart: (Tutorial) -> Void
-    @Environment(\.dismiss) private var dismiss
+struct TutorialsView: View {
+    @EnvironmentObject private var store: DocumentStore
+    @State private var openSketch: SketchDocument?
+
+    private func onStart(_ tutorial: Tutorial) {
+        let size = UIDevice.current.userInterfaceIdiom == .pad
+            ? CanvasPresets.workspace.size(landscape: true) : SketchDocument.defaultSize
+        var doc = SketchDocument(title: tutorial.title, size: size)
+        doc.tutorial = TutorialProgress(id: tutorial.id)
+        openSketch = store.save(doc)
+    }
 
     var body: some View {
         NavigationStack {
@@ -200,7 +219,7 @@ struct TutorialsSheet: View {
                                     Text(tutorial.subtitle).font(.subheadline).foregroundStyle(Theme.mutedInk)
                                     Label("Start drawing", systemImage: "play.fill")
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.primary)
+                                        .foregroundStyle(Theme.emberInk)
                                         .padding(.top, 6)
                                 }
                                 Spacer(minLength: 0)
@@ -212,13 +231,14 @@ struct TutorialsSheet: View {
                         .accessibilityIdentifier("tutorial-\(tutorial.id)")
                     }
                 }
+                .frame(maxWidth: 720)
                 .padding(20)
             }
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Tutorials")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            .fullScreenCover(item: $openSketch) { doc in
+                EditorView(document: doc).environmentObject(store)
             }
         }
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.13]
+- Sketchbook Studio is now LahLah Sketch, with a new pencil icon and warm orange controls. Your sketches stay in your library.
+- Enjoy a larger drawing area, a fixed Undo and Redo ribbon, and brush panels that close on canvas contact.
+- Try the Grunge brushes and panda lessons. Small circles and tilted ovals now smooth more reliably.
+- Add layers directly above the selection, preview masks in black and white and undo by double-tapping the canvas.
+
 ## [1.12]
 - Colour profiles: choose sRGB or Display P3 for a sketch in New Sketch or in Colours > Value. Fills and exported images use the sketch's profile, so colours match other apps that use the same profile. Older sketches stay sRGB.
 - Typing a hex colour and tapping Set now gives that exact colour at full opacity.

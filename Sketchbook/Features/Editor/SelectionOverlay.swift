@@ -112,7 +112,7 @@ struct SelectionOverlay: View {
         let p = CGPoint(x: topMid.x + dx / len * 34, y: topMid.y + dy / len * 34)
         return Image(systemName: "arrow.clockwise")
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onEmber)
             .frame(width: handleSize, height: handleSize)
             .background(Theme.primary, in: Circle())
             .frame(width: 44, height: 44)
@@ -307,7 +307,7 @@ struct SelectionBar: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.body)
-                .foregroundStyle(selected ? .white : tint)
+                .foregroundStyle(selected ? Theme.onEmber : tint)
                 .frame(width: 40, height: 40)
                 .background(selected ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .contentShape(Rectangle())

@@ -4,23 +4,21 @@ import UIKit
 /// Brand design tokens. Reference these everywhere instead of raw `Color` literals
 /// so a re-theme is a one-file change (see mobile-ios-design skill).
 enum Theme {
-    // Brand accents — consistent across light & dark.
-    static let primary = Color(red: 0.40, green: 0.34, blue: 0.86)   // indigo
-    static let secondary = Color(red: 0.18, green: 0.72, blue: 0.72) // teal
-    static let highlight = Color(red: 0.98, green: 0.62, blue: 0.20) // amber
-
-    // Adaptive surfaces/text so Light, Dark and System themes all read correctly.
-    static let background = dyn(light: (0.98, 0.97, 0.95), dark: (0.07, 0.07, 0.09))
-    static let surface    = dyn(light: (1.00, 1.00, 1.00), dark: (0.14, 0.14, 0.17))
-    static let ink        = dyn(light: (0.12, 0.12, 0.16), dark: (0.95, 0.95, 0.97))
-    static let mutedInk   = dyn(light: (0.42, 0.42, 0.48), dark: (0.65, 0.65, 0.70))
-
+    // LahLah Video palette. Use ink on ember fills and emberInk for text.
+    static let primary = Color(hex: "#E8743B")
+    static let onEmber = Color(hex: "#1A1A1E")
+    static let emberInk = dyn(light: "#AD4B1A", dark: "#F7A077")
+    static let secondary = emberInk
+    static let highlight = Color(hex: "#EE8450")
+    static let background = dyn(light: "#F1F1F3", dark: "#141417")
+    static let surface = dyn(light: "#FFFFFF", dark: "#1F1F23")
+    static let ink = dyn(light: "#1A1A1E", dark: "#F2F2F4")
+    static let mutedInk = dyn(light: "#66666F", dark: "#A3A3AD")
     static let cornerRadius: CGFloat = 18
 
-    private static func dyn(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+    private static func dyn(light: String, dark: String) -> Color {
         Color(uiColor: UIColor { trait in
-            let c = trait.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+            UIColor(hex: trait.userInterfaceStyle == .dark ? dark : light)
         })
     }
 }

@@ -46,7 +46,7 @@ struct PenFeelSettingsView: View {
             } header: {
                 Text("Gestures")
             } footer: {
-                Text("One-finger double-tap undoes while Finger Drawing is off. Squeezing Apple Pencil Pro switches to the eraser.")
+                Text("Double-tap the canvas with one finger to undo, even with Finger Drawing on. Squeezing Apple Pencil Pro switches to the eraser.")
             }
 
             Section {

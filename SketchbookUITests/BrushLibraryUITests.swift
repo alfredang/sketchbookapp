@@ -7,6 +7,71 @@ import XCTest
 final class BrushLibraryUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testFloatingGrungeLibrary() throws { try checkWorkspace(standard: false) }
+    func testStandardPageWorkspace() throws { try checkWorkspace(standard: true) }
+
+    private func checkWorkspace(standard: Bool) throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        let app = XCUIApplication()
+        app.launchEnvironment["STROKE_DIAG_DIR"] = ProcessInfo.processInfo.environment["STROKE_DIAG_DIR"] ?? "@temporary"
+        app.launchArguments += ["-fingerDrawing", "YES"]
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let newSketch = app.buttons["New Sketch"].firstMatch
+        if newSketch.waitForExistence(timeout: 5) { newSketch.tap() } else { app.buttons["New"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["Create"].firstMatch.waitForExistence(timeout: 5))
+        if standard { app.descendants(matching: .any)["canvas-standard"].firstMatch.tap() }
+        app.buttons["Create"].firstMatch.tap()
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        let window = app.windows.firstMatch
+        expectation(for: NSPredicate { _, _ in window.frame.width > window.frame.height }, evaluatedWith: window)
+        waitForExpectations(timeout: 6)
+        let before = canvas.frame
+        print("Canvas geometry", standard, before, window.frame)
+        if window.frame.width >= 1170 && window.frame.width <= 1190 {
+            XCTAssertGreaterThan(before.width, window.frame.width * 0.905)
+            XCTAssertGreaterThan(before.height, window.frame.height - 46)
+        } else {
+            XCTAssertGreaterThan(before.width, window.frame.width * 0.88)
+        }
+        shot("canvas-expanded")
+        app.buttons["Brushes"].firstMatch.tap()
+        let grunge = app.buttons["Grunge brushes"].firstMatch
+        XCTAssertTrue(grunge.waitForExistence(timeout: 4))
+        grunge.tap()
+        let linen = app.buttons["Worn Linen"].firstMatch
+        XCTAssertTrue(linen.waitForExistence(timeout: 4))
+        XCTAssertEqual(canvas.frame, before)
+        shot("grunge-library")
+        linen.tap()
+        XCTAssertTrue(linen.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(canvas.frame, before)
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.55))
+        start.press(forDuration: 0.15, thenDragTo: end)
+        let undo = app.buttons["Undo"].firstMatch
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: undo)
+        waitForExpectations(timeout: 5)
+        shot("grunge-stroke")
+        if !standard {
+            undo.tap()
+            let redo = app.buttons["Redo"].firstMatch
+            XCTAssertTrue(redo.isEnabled)
+            redo.tap()
+            XCTAssertTrue(undo.isEnabled)
+            app.buttons["Show panel"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["Quick Tools"].waitForExistence(timeout: 3))
+            XCTAssertFalse(app.buttons["Panel Brushes"].exists)
+            XCTAssertEqual(canvas.frame, before)
+            shot("quick-tools")
+            app.buttons["Collapse panel"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Show panel"].firstMatch.waitForExistence(timeout: 3))
+            XCTAssertEqual(canvas.frame, before)
+        }
+    }
+
     func testBrushLibraryAndNightTemplate() {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"

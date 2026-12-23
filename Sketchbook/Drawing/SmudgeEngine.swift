@@ -64,6 +64,7 @@ final class SmudgeSession {
     /// Tiles touched since the last `takeDirtyTiles()`.
     private var dirtyTiles = Set<Int>()
 
+    private let eraseDiameter: CGFloat?
     private let context: CGContext
     private let pixels: UnsafeMutablePointer<UInt8>
     private let bytesPerRow: Int
@@ -91,7 +92,7 @@ final class SmudgeSession {
 
     /// `image` is the layer at canvas size (or `scale`× it).
     init?(image: CGImage, canvasSize: CGSize, layerID: UUID, settings: SmudgeSettings, alphaLocked: Bool,
-          profile: RGBProfile = .sRGB, tip: CGImage? = nil, paint: UIColor? = nil) {
+          profile: RGBProfile = .sRGB, tip: CGImage? = nil, paint: UIColor? = nil, eraseWidth: CGFloat? = nil) {
         self.profile = profile
         let space = profile.space
         if settings.wetPaint, let paint {
@@ -121,6 +122,7 @@ final class SmudgeSession {
         self.pixelWidth = w
         self.pixelHeight = h
         self.scale = CGFloat(w) / canvasSize.width
+        self.eraseDiameter = eraseWidth.map { $0 * CGFloat(w) / canvasSize.width }
         self.layerID = layerID
         self.alphaLocked = alphaLocked
 
@@ -190,6 +192,7 @@ final class SmudgeSession {
         last = p
         lastPressure = pressure
         sinceDab = 0
+        if let width = eraseDiameter { clear(from: p, to: p, width: width); return }
         readPatch(origin: origin(p))
         if let pigment {
             // Interpolate premultiplied channels, including alpha, so transparent
@@ -206,6 +209,11 @@ final class SmudgeSession {
     func move(to point: CGPoint, pressure: CGFloat) {
         let p = CGPoint(x: point.x * scale, y: point.y * scale)
         guard let from = last else { begin(at: point, pressure: pressure); return }
+        if let width = eraseDiameter {
+            if p != from { clear(from: from, to: p, width: width) }
+            last = p
+            return
+        }
         let dx = p.x - from.x, dy = p.y - from.y
         let dist = hypot(dx, dy)
         guard dist > 0.01 else { return }
@@ -219,6 +227,46 @@ final class SmudgeSession {
         sinceDab = dist - (d - spacing)
         last = p
         lastPressure = pressure
+    }
+
+    // Clear continuous round-ended segments in the exact bitmap used by
+    // the tiled preview. Pressure, brush grain and lift cannot thin the cut.
+    private func clear(from a: CGPoint, to b: CGPoint, width: CGFloat) {
+        // A pixel can overlap the tip even when its centre lies just
+        // outside. Include half a pixel diagonal to clear edge coverage.
+        let radius = width * 0.5 + sqrt(CGFloat(0.5))
+        let radius2 = radius * radius
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length2 = dx * dx + dy * dy
+        let y0 = max(0, Int(floor(min(a.y, b.y) - radius)))
+        let y1 = min(pixelHeight, Int(ceil(max(a.y, b.y) + radius)))
+        guard y0 < y1 else { return }
+        var left = pixelWidth, right = 0
+        for row in y0..<y1 {
+            let y = CGFloat(row) + 0.5 - a.y
+            // Limit each scan to the part of the segment near this row.
+            let t0 = dy == 0 ? 0 : max(0, y / dy - radius / abs(dy))
+            let t1 = dy == 0 ? 1 : min(1, y / dy + radius / abs(dy))
+            guard t0 <= t1 else { continue }
+            let lo = max(0, Int(floor(a.x + min(t0 * dx, t1 * dx) - radius)))
+            let hi = min(pixelWidth, Int(ceil(a.x + max(t0 * dx, t1 * dx) + radius)))
+            guard lo < hi else { continue }
+            let line = pixels + row * bytesPerRow
+            for col in lo..<hi where line[col * 4 + 3] != 0 {
+                let x = CGFloat(col) + 0.5 - a.x
+                let t = length2 == 0 ? 0 : min(1, max(0, (x * dx + y * dy) / length2))
+                let u = x - t * dx, v = y - t * dy
+                guard u * u + v * v <= radius2 else { continue }
+                // The hit test and the write use the very same pixel. No
+                // second path rasterization or rounding of tiny segments.
+                memset(line + col * 4, 0, 4)
+                left = min(left, col)
+                right = max(right, col + 1)
+            }
+        }
+        guard left < right else { return }
+        changed = true
+        markDirty((left, right, y0, y1))
     }
 
     // MARK: - Dab
@@ -334,7 +382,12 @@ final class SmudgeSession {
     }
 
     /// The whole bitmap as it stands.
-    func makeImage() -> CGImage? { context.makeImage() }
+    func makeImage() -> CGImage? {
+        // A display snapshot may outlive subsequent direct buffer writes.
+        // Never share its backing storage with the mutable session.
+        let data = Data(bytes: pixels, count: pixelHeight * bytesPerRow)
+        return Self.image(data: data, width: pixelWidth, height: pixelHeight, space: profile.space)
+    }
 
     private static func image(data: Data, width: Int, height: Int, space: CGColorSpace) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }

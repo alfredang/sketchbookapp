@@ -7,7 +7,7 @@ struct GalleryView: View {
     @State private var openSketch: SketchDocument?
     @State private var showingNewSheet = false
     @State private var showingSettings = false
-    @State private var showingTutorials = false
+    let showTutorials: () -> Void
 
     private let columns = [GridItem(.adaptive(minimum: 200), spacing: 20)]
 
@@ -50,7 +50,7 @@ struct GalleryView: View {
             }
             .background(Theme.background.ignoresSafeArea())
             .confirmDeletion($deletion)
-            .navigationTitle("Sketches")
+            .navigationTitle("LahLah Sketch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -60,21 +60,7 @@ struct GalleryView: View {
                     .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingTutorials = true } label: {
-                        Label("Tutorials", systemImage: "graduationcap")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Button { showingNewSheet = true } label: { Label("New", systemImage: "plus") }
-                }
-            }
-            .sheet(isPresented: $showingTutorials) {
-                TutorialsSheet { tutorial in
-                    var doc = SketchDocument(title: tutorial.title)
-                    doc.tutorial = TutorialProgress(id: tutorial.id)
-                    let saved = store.save(doc)
-                    showingTutorials = false
-                    openSketch = saved
                 }
             }
             .sheet(isPresented: $showingNewSheet) {
@@ -103,17 +89,17 @@ struct GalleryView: View {
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "scribble.variable")
-                .font(.system(size: 64)).foregroundStyle(Theme.primary)
+                .font(.system(size: 64)).foregroundStyle(Theme.emberInk)
             Text("No sketches yet").font(.title2.bold()).foregroundStyle(Theme.ink)
             Text("Tap + to start your first sketch.").foregroundStyle(Theme.mutedInk)
             Button { showingNewSheet = true } label: {
                 Label("New Sketch", systemImage: "plus")
-                    .foregroundStyle(.white).padding(.horizontal, 20).padding(.vertical, 12)
+                    .foregroundStyle(Theme.onEmber).padding(.horizontal, 20).padding(.vertical, 12)
                     .background(Theme.primary, in: Capsule())
             }
-            Button { showingTutorials = true } label: {
+            Button(action: showTutorials) {
                 Label("Draw a Cute Panda", systemImage: "graduationcap")
-                    .foregroundStyle(Theme.primary)
+                    .foregroundStyle(Theme.emberInk)
             }
         }
         .frame(maxWidth: .infinity)

@@ -111,7 +111,7 @@ struct FillOptionsView: View {
                     .stroke(selected ? Theme.primary : Theme.mutedInk.opacity(0.3),
                             lineWidth: selected ? 3 : 1))
             Text(title).font(.caption2).lineLimit(1)
-                .foregroundStyle(selected ? Theme.primary : Theme.mutedInk)
+                .foregroundStyle(selected ? Theme.emberInk : Theme.mutedInk)
         }
         .frame(width: 64)
         .swatchTap("Gradient \(title)", action: action)

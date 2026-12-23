@@ -86,7 +86,7 @@ struct GuideControls: View {
     private func handle(_ name: String, _ x: CGFloat, _ y: CGFloat,
                         update: @escaping (CGPoint) -> Void) -> some View {
         Text(name).font(.caption.bold()).foregroundStyle(.white)
-            .padding(8).background(Color.indigo, in: Capsule())
+            .padding(8).background(Theme.primary, in: Capsule())
             .position(x: min(size.width - 24, max(24, x * size.width * zoom - offset.x)),
                       y: min(size.height - 20, max(20, y * size.height * zoom - offset.y)))
             .gesture(DragGesture(coordinateSpace: .named("guidePlane")).onChanged { g in

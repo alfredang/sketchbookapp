@@ -18,6 +18,34 @@ final class LayerAndColourTests: XCTestCase {
         return RGBProfile.sRGB.hex(colour)
     }
 
+    @MainActor
+    func testLayerPanelOrderInsertionAndDragging() throws {
+        let vm = EditorViewModel(document: SketchDocument(size: size))
+        vm.addLayer()
+        vm.setActiveLayer(0)
+        vm.addLayer()
+        XCTAssertEqual(vm.activeIndex, 1)
+        XCTAssertEqual(vm.document.layers.map(\.name), ["Layer 1", "Layer 3", "Layer 2"])
+        let rows = vm.layerTreeRows.map(\.id)
+        XCTAssertEqual(rows, vm.document.layers.reversed().map { "layer:" + $0.id.uuidString })
+        XCTAssertEqual(rows, vm.layerRows(matching: "Layer").map(\.id))
+        XCTAssertTrue(vm.dropLayerRow(rows[2], on: rows[0], zone: .above))
+        XCTAssertEqual(vm.layerTreeRows.map(\.id), [rows[2], rows[0], rows[1]])
+        XCTAssertTrue(vm.dropLayerRow(rows[2], on: rows[1], zone: .below))
+        XCTAssertEqual(vm.layerTreeRows.map(\.id), rows)
+        vm.newGroup(containingLayer: 1)
+        let group = try XCTUnwrap(vm.document.layers[1].groupID)
+        vm.setActiveLayer(1)
+        vm.toggleGroupCollapsed(group)
+        vm.addLayer()
+        XCTAssertEqual(vm.document.layers[2].groupID, group)
+        XCTAssertEqual(vm.layerTreeRows.count, 5)
+        vm.undo()
+        XCTAssertEqual(vm.document.layers.count, 3)
+        vm.redo()
+        XCTAssertEqual(vm.activeIndex, 2)
+    }
+
     func testMaskRevealPersistenceAndIsolation() throws {
         var doc = SketchDocument(size: size)
         let bottom = Layer(name: "Lake", imageData: image(.blue).pngData())
@@ -26,6 +54,7 @@ final class LayerAndColourTests: XCTestCase {
         var stroke = MaskStroke(reveal: false, diameter: 0.6, points: [CGPoint(x: 0.5, y: 0.5)])
         var edits = LayerEdits()
         edits.mask = [stroke]
+        XCTAssertEqual(try middle(edits.maskThumbnail(size: size)), "#000000")
         top.edits = edits
         doc.layers = [bottom, top]
         let saved = try JSONEncoder().encode(doc)
@@ -34,6 +63,7 @@ final class LayerAndColourTests: XCTestCase {
         XCTAssertEqual(try middle(LayerCompositor.composite(reopened)), "#0000FF")
         stroke.reveal = true
         edits.mask.append(stroke)
+        XCTAssertEqual(try middle(edits.maskThumbnail(size: size)), "#FFFFFF")
         doc.layers[1].edits = edits
         XCTAssertEqual(try middle(LayerCompositor.composite(doc)), "#FF0000")
         XCTAssertEqual(try middle(LayerCompositor.composite(doc, isolatedIndex: 0)), "#0000FF")
@@ -79,5 +109,29 @@ final class LayerAndColourTests: XCTestCase {
         XCTAssertEqual(decoded.label(at: 1), "")
         XCTAssertEqual(decoded.profile(at: 1), .displayP3)
         XCTAssertNil(ColorPalette.fromHexList("#12345 #ABCDFF01 #GGGGGG"))
+    }
+}
+
+extension LayerAndColourTests {
+    @MainActor
+    func testActionCopyAndPastePreserveCanvasBounds() throws {
+        var doc = SketchDocument(size: size)
+        doc.layers = [Layer(name: "Base", imageData: image(.blue).pngData()),
+                      Layer(name: "Paint", imageData: image(.red).pngData())]
+        doc.activeLayerIndex = 1
+        let vm = EditorViewModel(document: doc)
+        let copy = try XCTUnwrap(vm.clipboardArtwork())
+        XCTAssertFalse(vm.canUndo)
+        XCTAssertEqual(try middle(copy), "#FF0000")
+        vm.insertImage(copy, preserveCanvasSize: true)
+        XCTAssertEqual(vm.document.layers.count, 3)
+        let pasted = try XCTUnwrap(vm.document.layers.last?.image)
+        let sampler = try XCTUnwrap(ColorSampler(image: pasted, canvasSize: size))
+        let corner = try XCTUnwrap(sampler.color(at: CGPoint(x: 1, y: 1)))
+        XCTAssertEqual(RGBProfile.sRGB.hex(corner), "#FF0000")
+        vm.undo()
+        XCTAssertEqual(vm.document.layers.count, 2)
+        vm.document.layers[1].isReference = true
+        XCTAssertNil(vm.clipboardArtwork())
     }
 }

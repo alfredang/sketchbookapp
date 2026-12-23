@@ -22,7 +22,7 @@ struct BrushPreset: Codable, Identifiable {
         case invalid, duplicate
         var errorDescription: String? {
             switch self {
-            case .invalid: return "Choose a Sketchbook brush preset JSON file with a supported brush and settings."
+            case .invalid: return "Choose a LahLah Sketch brush preset JSON file with a supported brush and settings."
             case .duplicate: return "This brush already has a preset with that name."
             }
         }
@@ -33,6 +33,10 @@ struct BrushPreset: Codable, Identifiable {
               let item = try? JSONDecoder().decode(Self.self, from: data),
               item.version == 1, let brush = BrushType(rawValue: item.brushID) else { throw Problem.invalid }
         let s = item.settings
+        if let values = s.studio {
+            guard values.allSatisfy({ StudioControl(rawValue: $0.key) != nil && (0...1).contains($0.value) })
+            else { throw Problem.invalid }
+        }
         let unit = [s.sizeMin, s.sizeMax, s.smoothing, s.taper, s.jitter, s.pressureSize ?? 0, s.pressureOpacity ?? 0]
         guard unit.allSatisfy({ (0...1).contains($0) }), (0.05...1).contains(s.opacity),
               (0.3...3).contains(s.spacing), (0...3).contains(s.scatter),
@@ -120,7 +124,7 @@ struct BrushPresets: View {
                     } catch { message = error.localizedDescription }
                 }
                 .fileExporter(isPresented: $exporting, document: file, contentType: .json,
-                              defaultFilename: "Sketchbook Brush") { result in
+                              defaultFilename: "LahLah Sketch Brush") { result in
                     if case .failure(let error) = result { message = error.localizedDescription }
                 }
                 .alert("Brush presets", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

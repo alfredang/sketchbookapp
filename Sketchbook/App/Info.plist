@@ -21,7 +21,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Sketchbook Studio</string>
+    <string>LahLah Sketch</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>ITSAppUsesNonExemptEncryption</key>
@@ -33,7 +33,7 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>$(PRODUCT_NAME)</string>
+    <string>LahLah Sketch</string>
     <key>CFBundlePackageType</key>
     <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
     <key>CFBundleShortVersionString</key>
@@ -69,7 +69,7 @@
         <string>instagram</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Scan the QR code on a Mac or PC to show your drawing on that screen, and place your finished sketch into the real world as an AR effect.</string>
+    <string>Take a photo to add to a sketch, scan the QR code on a Mac or PC to show your drawing on that screen, and place your finished sketch into the real world as an AR effect.</string>
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>

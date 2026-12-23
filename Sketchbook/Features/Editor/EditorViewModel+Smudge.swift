@@ -7,9 +7,9 @@ import UIKit
 /// per stroke.
 extension EditorViewModel {
 
-    /// Hooks for the canvas; nil unless Smudge is the current tool.
+    /// Hooks for the canvas; shared by Smudge and the hard pixel eraser.
     var smudgeHooks: SmudgeHooks? {
-        guard toolMode == .smudge else { return nil }
+        guard toolMode == .smudge || cleanErase else { return nil }
         return SmudgeHooks(begin: { [weak self] in self?.beginSmudge() },
                            commit: { [weak self] in self?.commitSmudge($0) },
                            finish: { [weak self] in self?.smudgeHidesActive = false })
@@ -35,6 +35,7 @@ extension EditorViewModel {
         guard document.layers.indices.contains(activeIndex) else { return nil }
         let layer = document.layers[activeIndex]
         guard !layer.isLocked, document.resolvedLayers[activeIndex].isVisible, !layer.isReference else { return nil }
+        if cleanErase && layer.imageData == nil && layer.drawing.strokes.isEmpty { return nil }
         let size = document.canvasSize
         let image: CGImage?
         if let base = smudgeBase, base.layerID == layer.id, layer.drawing.strokes.isEmpty,
@@ -45,10 +46,10 @@ extension EditorViewModel {
         }
         guard let image,
               let session = SmudgeSession(image: image, canvasSize: size, layerID: layer.id,
-                                          settings: smudgeSettings,
+                                          settings: cleanErase ? SmudgeSettings(size: eraseWidth) : smudgeSettings,
                                           alphaLocked: layer.isAlphaLocked == true,
-                                          profile: document.colourProfile, tip: smudgeTip(),
-                                          paint: UIColor(color)) else { return nil }
+                                          profile: document.colourProfile, tip: cleanErase ? nil : smudgeTip(),
+                                          paint: UIColor(color), eraseWidth: cleanErase ? eraseWidth : nil) else { return nil }
         smudgeHidesActive = true
         return session
     }

@@ -29,9 +29,12 @@ struct MainTabView: View {
     @AppStorage(SettingsKey.theme) private var theme = AppTheme.light.rawValue
     var body: some View {
         TabView(selection: $selection) {
-            GalleryView()
+            GalleryView { selection = 3 }
                 .tabItem { Label("Sketches", systemImage: "square.grid.2x2.fill") }
                 .tag(0)
+            TutorialsView()
+                .tabItem { Label("Tutorials", systemImage: "graduationcap.fill") }
+                .tag(3)
             FeedbackView()
                 .tabItem { Label("Feedback", systemImage: "bubble.left.and.bubble.right.fill") }
                 .tag(1)

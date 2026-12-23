@@ -164,7 +164,36 @@ enum CanvasCategory: String, CaseIterable, Identifiable {
     }
 }
 
+enum CanvasWorkspace {
+    static let gutter: CGFloat = 52
+    static let barHeight: CGFloat = 44.5
+
+    static func landscapePage(in window: CGSize) -> CGSize {
+        CGSize(width: window.width - 2 * gutter, height: window.height - barHeight)
+    }
+
+    // Preserve the entire page. A side toolbar only helps if height limits fit.
+    static func usesSideTools(in window: CGSize, page: CGSize) -> Bool {
+        guard window.width > window.height, window.height >= 680, page.height > 0 else { return false }
+        let space = landscapePage(in: window)
+        let aspect = page.width / page.height
+        let gain = min(space.width, window.height * aspect) - space.height * aspect
+        return gain > 4
+    }
+
+    static func preset(screen: CGSize, scale: CGFloat) -> CanvasSpec {
+        let page = landscapePage(in: CGSize(width: max(screen.width, screen.height),
+                                            height: min(screen.width, screen.height)))
+        return CanvasSpec(id: "workspace", name: "iPad Workspace",
+                          width: (page.height * scale).rounded(), height: (page.width * scale).rounded())
+    }
+}
+
 enum CanvasPresets {
+    static var workspace: CanvasSpec {
+        CanvasWorkspace.preset(screen: UIScreen.main.bounds.size, scale: UIScreen.main.scale)
+    }
+
     /// This device's screen in pixels (portrait).
     static var screen: CanvasSpec {
         let b = UIScreen.main.nativeBounds

@@ -11,8 +11,6 @@ struct EditorView: View {
 
     @State private var showLayers = false
     @State private var showBrushes = false
-    @AppStorage("brushBar.hidden") private var brushHidden = false
-    @AppStorage("brushBar.right") private var brushRight = false
     @State private var guideLayout = GuideLayout()
     @State private var editGuide = false
     @State private var drawingInk = false
@@ -59,10 +57,13 @@ struct EditorView: View {
     @State private var canvasZoom: CGFloat = 0
     @State private var canvasOffset: CGPoint = .zero
 
-    // iPad side panel state — both panels start collapsed; the user expands
-    // and collapses them manually via the edge affordances.
-    @State private var sidePanelTab: SidePanelTab = .brush
-    @State private var sidePanelCollapsed = true
+    @State private var inspector: SidePanelTab?
+    @State private var showActions = false
+    @State private var afterActions: (() -> Void)?
+    @State private var showCamera = false
+    @State private var showContactSheet = false
+    @State private var actionShare: ShareJob?
+    @State private var showShortcuts = false
     @State private var pagesPanelCollapsed = true
 
     // Confirmation for destructive "all pages" actions.
@@ -75,63 +76,32 @@ struct EditorView: View {
     private enum PageConfirm { case clearAll, deleteAll }
     @State private var confirm: PageConfirm?
 
-    /// True on iPad / regular width, where the docked side panel is shown.
+    /// True on iPad / regular width, where inspectors float over the workspace.
     private var isRegular: Bool { hSize == .regular }
     /// Extra side padding on toolbar buttons; none on iPhone so every tool fits.
-    private var toolPad: CGFloat { isRegular ? 10 : 0 }
+    private var toolPad: CGFloat { isRegular ? 4 : 0 }
 
     init(document: SketchDocument) {
         _vm = StateObject(wrappedValue: EditorViewModel(document: document))
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            // iPad: docked, collapsible pages sidebar on the left.
-            if isRegular {
-                if pagesPanelCollapsed {
-                    expandPagesButton
-                } else {
-                    PagesSidebar(vm: vm) {
-                        withAnimation(.easeInOut(duration: 0.22)) { pagesPanelCollapsed = true }
-                    }
-                    .transition(.move(edge: .leading))
-                }
-            }
-            VStack(spacing: 0) {
-                Deferred { topBar }
-                if vm.isolateActiveLayer {
-                    Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
-                        .font(.caption.bold()).padding(6)
-                }
-                Divider()
-                if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
-                Deferred { canvasArea }
-                    .background(Theme.background)
-                    .overlay(alignment: .bottom) { Deferred { pageControl } }
-                    .overlay(alignment: brushRight ? .trailing : .leading) {
-                        Deferred { brushDock }
-                    }
-                    .overlay {
-                        if let photo = floatingPhoto {
-                            FloatingReference(photo: photo) { floatingPhoto = nil }
-                        }
-                    }
-                    .overlay(alignment: .topTrailing) { CastChip { showCast = true } }
-            }
-            // iPad: docked, collapsible, tabbed inspector on the right.
-            if isRegular {
-                if sidePanelCollapsed {
-                    expandPanelButton
-                } else {
-                    EditorSidePanel(vm: vm, tab: $sidePanelTab) {
-                        withAnimation(.easeInOut(duration: 0.22)) { sidePanelCollapsed = true }
-                    }
-                    .transition(.move(edge: .trailing))
-                }
-            }
+        GeometryReader { window in
+            workspace(sideTools: isRegular && vm.document.tutorial == nil && CanvasWorkspace.usesSideTools(
+                in: window.size, page: vm.document.canvasSize))
         }
+        .statusBarHidden(isRegular)
+        .ignoresSafeArea(.container, edges: isRegular ? .bottom : [])
         .background(Theme.background.ignoresSafeArea())
         .overlay { colorDropMarker }
+        .sheet(item: $actionShare) { ShareFlowSheet(job: $0) }
+        .sheet(isPresented: $showContactSheet) { ContactSheetBuilder(document: vm.document) }
+        .fullScreenCover(isPresented: $showCamera) {
+            SketchCamera { image in
+                showCamera = false
+                if let image { vm.insertImage(image) }
+            }.ignoresSafeArea()
+        }
         .sheet(isPresented: $showColorPanel) {
             ColorPanelSheet(vm: vm).presentationDetents([.medium, .large])
         }
@@ -184,6 +154,12 @@ struct EditorView: View {
             }
         }
         .onDisappear { vm.save(); orientation.unlock(); CastSession.shared.detach(vm) }
+        .onChange(of: vm.width) { _, _ in vm.rememberBrush() }
+        .onChange(of: vm.brushOpacity) { _, _ in vm.rememberBrush() }
+        .onChange(of: inspector) { _, tab in
+            if tab != nil { showShortcuts = false }
+        }
+        .onChange(of: isRegular) { _, _ in inspector = nil; showShortcuts = false; pagesPanelCollapsed = true }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background || phase == .inactive { vm.save() }
         }
@@ -196,10 +172,8 @@ struct EditorView: View {
         .sheet(isPresented: $showShapes) {
             ShapesPanel(vm: vm).presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showAdjustments) {
-            AdjustmentsPanel(vm: vm).presentationDetents([.medium, .large])
-        }
         .onChange(of: vm.toolMode) { _, mode in
+            if mode != .shape && mode != .draw { inspector = nil }
             // Shape/fill/stardust placement maps taps at the fit scale; snap zoom
             // so the overlay registers with the canvas content.
             if mode == .shape || mode == .fill || mode == .lasso { canvasHandle.resetZoom() }
@@ -207,9 +181,9 @@ struct EditorView: View {
         .onChange(of: vm.brush) { _, brush in
             if brush.isStamp { canvasHandle.resetZoom() }
         }
-        .onChange(of: vm.eraserBrush) { _, brush in
+        .onChange(of: vm.isBrushErasing && vm.isStampActive) { _, active in
             // Particle erasers place stamps at the fit scale, like particle brushes.
-            if brush?.isStamp == true { canvasHandle.resetZoom() }
+            if active { canvasHandle.resetZoom() }
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
@@ -239,40 +213,6 @@ struct EditorView: View {
                                        set: { arImage = $0?.image })) { box in
             ARSketchScreen(image: box.image)
         }
-    }
-
-    /// Thin affordance shown on the left edge when the pages sidebar is collapsed.
-    private var expandPagesButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.22)) { pagesPanelCollapsed = false }
-        } label: {
-            Image(systemName: "sidebar.left")
-                .font(.title3)
-                .foregroundStyle(Theme.ink)
-                .frame(width: 44)
-                .frame(maxHeight: .infinity)
-                .background(Theme.surface)
-        }
-        .help("Show pages")
-        .accessibilityLabel("Show pages")
-        .overlay(Divider(), alignment: .trailing)
-    }
-
-    /// Thin affordance shown on the right edge when the iPad panel is collapsed.
-    private var expandPanelButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.22)) { sidePanelCollapsed = false }
-        } label: {
-            Image(systemName: "sidebar.right")
-                .font(.title3)
-                .foregroundStyle(Theme.ink)
-                .frame(width: 44)
-                .frame(maxHeight: .infinity)
-                .background(Theme.surface)
-        }
-        .help("Show panel")
-        .accessibilityLabel("Show panel")
-        .overlay(Divider(), alignment: .leading)
     }
 
     /// Bottom page navigator: flip between pages, add, or delete. Mirrors the
@@ -316,6 +256,16 @@ struct EditorView: View {
     /// for "all" are confirmed before running.
     private var pagesMenu: some View {
         Menu {
+            if isRegular {
+                Button("Show pages", systemImage: "sidebar.left") {
+                    inspector = nil
+                    pagesPanelCollapsed = false
+                }
+                Section("Page \(vm.currentPage + 1) of \(vm.pageCount)") {
+                    Button("Previous Page") { vm.previousPage() }.disabled(vm.currentPage == 0)
+                    Button("Next Page") { vm.nextPage() }.disabled(vm.currentPage + 1 == vm.pageCount)
+                }
+            }
             Button { vm.addPageBefore() } label: { Label("Add Page Before", systemImage: "arrow.up.to.line") }
             Button { vm.addPageAfter() } label: { Label("Add Page After", systemImage: "arrow.down.to.line") }
             Divider()
@@ -337,9 +287,11 @@ struct EditorView: View {
             }
         } label: {
             Image(systemName: "doc.on.doc")
+                .frame(minWidth: isRegular ? 44 : nil, minHeight: isRegular ? 44 : nil)
         }
         .accessibilityIdentifier("pagesMenu")
         .accessibilityLabel("Pages")
+        .accessibilityValue("Page \(vm.currentPage + 1) / \(vm.pageCount)")
         .confirmationDialog("This affects every page in the sketchbook.",
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible) {
@@ -355,18 +307,173 @@ struct EditorView: View {
         }
     }
 
-    /// Route a picker to the iPad side panel (auto-expanding it) instead of a
-    /// pop-up sheet, so the selection UI never covers the canvas / sits too
-    /// low. On iPhone (compact width, no side panel) fall back to a sheet.
     private func openPicker(_ tab: SidePanelTab, sheet: () -> Void) {
         if isRegular {
-            sidePanelTab = tab
-            if sidePanelCollapsed {
-                withAnimation(.easeInOut(duration: 0.22)) { sidePanelCollapsed = false }
-            }
+            pagesPanelCollapsed = true
+            inspector = inspector == tab ? nil : tab
         } else {
             sheet()
         }
+    }
+
+    private func dismissCanvasPanel() {
+        inspector = nil
+        showShortcuts = false
+    }
+
+    private func workspace(sideTools: Bool) -> some View {
+        VStack(spacing: 0) {
+            if !sideTools { Deferred { topBar }; Divider() }
+            if vm.isolateActiveLayer {
+                Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
+                    .font(.caption.bold()).padding(6)
+            }
+            if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
+            Deferred { canvasArea }
+                .background(Theme.background)
+                .overlay(alignment: .bottom) { if !isRegular { Deferred { pageControl } } }
+                .overlay(alignment: .leading) {
+                    Deferred { brushSidebar }
+                }
+                .overlay {
+                    if let photo = floatingPhoto {
+                        FloatingReference(photo: photo) { floatingPhoto = nil }
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if sideTools { sideToolbar }
+                }
+                .overlay(alignment: .trailing) {
+                    if isRegular && !sideTools {
+                        panelRail
+                    }
+                }
+                .overlay(alignment: .topTrailing) { CastChip { showCast = true } }
+                .overlay(alignment: .topLeading) {
+                    if isRegular && !pagesPanelCollapsed {
+                        PagesSidebar(vm: vm) { pagesPanelCollapsed = true }
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .shadow(radius: 12).padding(8)
+                            .padding(.leading, CanvasWorkspace.gutter)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if isRegular && showShortcuts {
+                        shortcuts
+                            .padding(.vertical, 8)
+                            .padding(.trailing, CanvasWorkspace.gutter)
+                    } else if isRegular, let inspector {
+                        EditorSidePanel(vm: vm, tab: inspector,
+                                        onCollapse: { self.inspector = nil })
+                            .padding(.vertical, 8)
+                            .padding(.trailing, CanvasWorkspace.gutter)
+                    }
+                }
+        }
+    }
+
+    private var panelToggle: some View {
+        let open = showShortcuts || inspector != nil
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                pagesPanelCollapsed = true
+                inspector = nil
+                showShortcuts = !open
+            }
+        } label: {
+            Image(systemName: open ? "chevron.right" : "sidebar.right")
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(open ? "Collapse panel" : "Show panel")
+    }
+
+    private var shortcuts: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Quick Tools").font(.headline)
+                Spacer()
+                Button { showShortcuts = false } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                }.accessibilityLabel("Close Quick Tools")
+            }
+            Divider()
+            Toggle("Smooth Circles", isOn: $vm.autoRoundEnabled)
+            Toggle("Shape Snap", isOn: $vm.shapeSnapEnabled)
+            Divider()
+            guidesMenuContent
+            Button { showShortcuts = false; showPenFeel = true } label: {
+                Label("Pressure and Smoothing", systemImage: "scribble.variable")
+            }
+            Button { showShortcuts = false; vm.commitSelection(); showAddText = true } label: {
+                Label("Add Text", systemImage: "textformat")
+            }
+            Button { showShortcuts = false; vm.commitSelection(); showReplay = true } label: {
+                Label("Replay", systemImage: "play.rectangle")
+            }
+        }
+        .buttonStyle(.bordered)
+        .padding(16).frame(width: 280)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+    }
+
+    @ViewBuilder private var historyButtons: some View {
+        Button { vm.undo() } label: { railItem("Undo", "arrow.uturn.backward") }
+            .buttonStyle(HistoryButtonStyle()).disabled(!vm.canUndo).keyboardShortcut("z", modifiers: .command)
+            .accessibilityHint("Double-tap the canvas with one finger or tap with two fingers to undo.")
+        Button { vm.redo() } label: { railItem("Redo", "arrow.uturn.forward") }
+            .buttonStyle(HistoryButtonStyle()).disabled(!vm.canRedo).keyboardShortcut("z", modifiers: [.command, .shift])
+    }
+
+    private struct HistoryButtonStyle: ButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(enabled ? Theme.onEmber : Theme.mutedInk)
+                .background(enabled ? Theme.primary : Theme.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
+
+    private func railItem(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon)
+            Text(title).font(.caption2.weight(.medium))
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(title)
+    }
+
+    private var panelRail: some View {
+        VStack(spacing: 6) {
+            panelToggle
+            Divider().frame(width: 26)
+            Button { canvasHandle.resetZoom() } label: { railItem("Fit", "arrow.up.left.and.arrow.down.right") }
+            Button { vm.isRulerActive.toggle() } label: {
+                railItem("Ruler", vm.isRulerActive ? "ruler.fill" : "ruler")
+            }
+            .accessibilityValue(vm.isRulerActive ? "On" : "Off")
+        }
+        .padding(.vertical, 6)
+        .frame(width: 48)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.trailing, 2)
+    }
+
+    private var sideToolbar: some View {
+        VStack(spacing: 0) {
+            galleryButton(showTitle: false)
+            panelToggle
+            leadingTools
+            Divider().padding(.vertical, 8)
+            trailingTools
+        }
+        .font(.body)
+        .foregroundStyle(Theme.ink)
+        .frame(width: CanvasWorkspace.gutter)
+        .padding(.vertical, 4)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: - Top toolbar
@@ -378,7 +485,8 @@ struct EditorView: View {
         Group {
             if isRegular {
                 HStack(spacing: 4) {
-                    backButton
+                    // Keep Gallery clear of the floating iPad window controls.
+                    backButton.padding(.leading, 60)
                     Divider().frame(height: 28)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 4) {
@@ -413,7 +521,7 @@ struct EditorView: View {
         }
         .font(.title3)
         .foregroundStyle(Theme.ink)
-        .padding(.horizontal, isRegular ? 12 : 6).padding(.vertical, isRegular ? 6 : 2)
+        .padding(.horizontal, isRegular ? 12 : 6).padding(.vertical, isRegular ? 0 : 2)
         .background(Theme.surface)
     }
 
@@ -429,7 +537,9 @@ struct EditorView: View {
         }
     }
 
-    private var backButton: some View {
+    private var backButton: some View { galleryButton(showTitle: isRegular) }
+
+    private func galleryButton(showTitle: Bool) -> some View {
         Button {
             vm.commitPendingShape()   // don't drop a shape mid-adjustment
             vm.commitSelection()      // …or a selection mid-transform
@@ -438,7 +548,7 @@ struct EditorView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
-                if isRegular { Text("Gallery").font(.body.weight(.medium)) }
+                if showTitle { Text("Gallery").font(.body.weight(.medium)) }
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -451,22 +561,12 @@ struct EditorView: View {
     @ViewBuilder
     private var leadingTools: some View {
         Deferred { overflowMenu }
+        Deferred { adjustmentMenu }
         ShareMenuButton(vm: vm)
-        if isRegular {
-            CastBarButton { vm.commitSelection(); showCast = true }
-            iconButton("arrow.uturn.backward", label: "Undo") { vm.undo() }
-                .disabled(!vm.canUndo)
-                .accessibilityIdentifier("topUndo")
-            iconButton("arrow.uturn.forward", label: "Redo") { vm.redo() }
-                .disabled(!vm.canRedo)
-                .accessibilityIdentifier("topRedo")
-        }
-        iconButton("wand.and.stars", label: "Adjustments") {
-            openPicker(.adjust) { showAdjustments = true }
-        }
+        if isRegular { pagesMenu }
         toolButton(.lasso)
         transformMenuButton
-        gridMenuButton
+        if !isRegular { gridMenuButton }
     }
 
     /// Right cluster: brush, eraser, shapes, fill, finger toggle, layers, colour.
@@ -477,16 +577,9 @@ struct EditorView: View {
         eraserButton
         shapesButton
         fillButton
-        fingerDrawingButton
-        if isRegular {
-            // iPad: Layers lives in the side panel's tab strip (it sat right
-            // under this button as a second, identical icon), so the bar
-            // carries a brush-size dropdown here instead.
-            Deferred { sizeMenuButton }
-        } else {
-            iconButton("square.3.layers.3d", label: "Layers") {
-                openPicker(.layers) { showLayers = true }
-            }
+        if !isRegular { fingerDrawingButton }
+        iconButton("square.3.layers.3d", label: "Layers") {
+            openPicker(.layers) { showLayers = true }
         }
         Deferred { colorButton }
     }
@@ -582,25 +675,10 @@ struct EditorView: View {
         .allowsHitTesting(false)
     }
 
-    /// Floating left sidebar (Procreate layout): brush SIZE on top, the
+    /// Fixed left sidebar (Procreate layout): brush SIZE on top, the
     /// eyedropper, brush OPACITY below, then undo / redo. Each slider is
-    /// titled, shows its value, and previews the dab while dragging. Size
+    /// labelled for VoiceOver, shows its value, and previews the dab while dragging. Size
     /// follows the eraser when the eraser is the active tool.
-    private var brushDock: some View {
-        VStack(spacing: 2) {
-            Button { brushHidden.toggle() } label: {
-                Image(systemName: brushHidden == brushRight ? "chevron.left" : "chevron.right")
-                    .frame(width: 38, height: 32)
-                    .background(.regularMaterial, in: Capsule())
-            }
-            .accessibilityLabel(brushHidden ? "Show brush controls" : "Hide brush controls")
-            if !brushHidden { brushSidebar }
-        }
-        .contextMenu {
-            Button(brushRight ? "Move to Left" : "Move to Right") { brushRight.toggle() }
-        }
-    }
-
     private var brushSidebar: some View {
         let erasing = vm.toolMode == .erase
         let smudging = vm.toolMode == .smudge
@@ -608,7 +686,7 @@ struct EditorView: View {
         let diameter = vm.toolDiameter
         let screenDiameter = vm.screenDiameter(zoom: canvasZoom > 0 ? canvasZoom : 1)
         return VStack(spacing: 6) {
-            sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle")
+            if !isRegular { sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle") }
             VerticalSlider(value: $vm.toolSizePercent, range: 1...100,
                            label: smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size slider",
                            valueText: "\(Int(sizeValue))% · ≈ \(Int(diameter.rounded())) \(vm.isStampActive ? "pt" : "px")") {
@@ -618,7 +696,7 @@ struct EditorView: View {
                     .overlay(Circle().stroke(Theme.ink.opacity(0.35), lineWidth: erasing || smudging ? 1.5 : 0))
                     .frame(width: d, height: d)
             }
-            .frame(height: isRegular ? 150 : 104)
+            .frame(minHeight: 24, maxHeight: isRegular ? 150 : 104)
             // The value doubles as the size-options button.
             Button { showWidth.toggle() } label: {
                 Text("\(Int(sizeValue.rounded()))%")
@@ -636,7 +714,7 @@ struct EditorView: View {
             } label: {
                 Image(systemName: "eyedropper")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(vm.eyedropperArmed ? .white : Theme.ink)
+                    .foregroundStyle(vm.eyedropperArmed ? Theme.onEmber : Theme.ink)
                     .frame(width: 34, height: 30)
                     .background(vm.eyedropperArmed ? Theme.primary : Theme.ink.opacity(0.06),
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -649,7 +727,7 @@ struct EditorView: View {
             // while erasing, the eraser's own opacity (brush erasers only).
             let opacityBinding: Binding<Double> = vm.drawsSolidColour ? .constant(1) : $vm.brushOpacity
             let lowerValue = smudging ? vm.smudgeSettings.strength : erasing ? vm.eraseOpacity : opacityBinding.wrappedValue
-            sidebarTitle(smudging ? "Strength" : vm.drawsSolidColour ? "Solid" : "Opacity", icon: "circle.lefthalf.filled")
+            if !isRegular { sidebarTitle(smudging ? "Strength" : vm.drawsSolidColour ? "Solid" : "Opacity", icon: "circle.lefthalf.filled") }
             VerticalSlider(value: smudging ? $vm.smudgeSettings.strength : erasing ? $vm.eraseOpacity : opacityBinding,
                            range: smudging ? SmudgeSettings.strengthRange : 0.05...1,
                            label: smudging ? "Smudge strength" : erasing ? "Eraser opacity" : "Brush opacity",
@@ -673,34 +751,25 @@ struct EditorView: View {
                     .clipShape(Circle())
                 }
             }
-            .frame(height: isRegular ? 150 : 104)
+            .frame(minHeight: 24, maxHeight: isRegular ? 150 : 104)
             // The Standard eraser always erases fully.
-            .disabled(vm.drawsSolidColour || (erasing && !vm.isBrushErasing))
-            .opacity(erasing && !vm.isBrushErasing ? 0.4 : 1)
+            .disabled(vm.drawsSolidColour || (erasing && !vm.hasEraserTexture))
+            .opacity(erasing && !vm.hasEraserTexture ? 0.4 : 1)
             Text("\(Int((lowerValue * 100).rounded()))%")
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 40, height: 22)
                 .accessibilityHidden(true)
             Divider().frame(width: 26)
-            Button { vm.undo() } label: {
-                Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 34)
-            }
-            .disabled(!vm.canUndo)
-            .accessibilityLabel("Undo")
-            Button { vm.redo() } label: {
-                Image(systemName: "arrow.uturn.forward").frame(width: 36, height: 34)
-            }
-            .disabled(!vm.canRedo)
-            .accessibilityLabel("Redo")
+            historyButtons
         }
         .font(.body)
         .foregroundStyle(Theme.ink)
-        .padding(.vertical, 10).padding(.horizontal, 5)
+        .padding(.vertical, 8).padding(.horizontal, 2)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink.opacity(0.08)))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-        .padding(.leading, 8)
+        .padding(.leading, 4)
     }
 
     /// Small icon + caption heading a sidebar slider.
@@ -717,7 +786,7 @@ struct EditorView: View {
         .accessibilityHidden(true)
     }
 
-    /// iPad top-bar brush-size dropdown: the current size with a dot preview;
+    /// iPad Actions brush-size submenu: the current size with a dot preview;
     /// pick a preset or open the size options.
     private var sizeMenuButton: some View {
         let erasing = vm.toolMode == .erase
@@ -739,7 +808,7 @@ struct EditorView: View {
                     }
                 }
             }
-            Button { showWidth = true } label: {
+            Button { performAction { showWidth = true } } label: {
                 Label("Custom Size…", systemImage: "slider.horizontal.3")
             }
         } label: {
@@ -778,6 +847,7 @@ struct EditorView: View {
     // Brush (draw) — shows the current brush and opens the brush picker.
     private var brushButton: some View {
         Button {
+            if vm.toolMode != .draw { inspector = nil }
             vm.toolMode = .draw
             openPicker(.brush) { showBrushes = true }
         } label: {
@@ -785,7 +855,7 @@ struct EditorView: View {
                 Image(systemName: vm.brush.systemImage)
                 Image(systemName: "chevron.down").font(.caption2)
             }
-            .foregroundStyle(vm.toolMode == .draw ? .white : Theme.ink)
+            .foregroundStyle(vm.toolMode == .draw ? Theme.onEmber : Theme.ink)
             .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .draw ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -803,7 +873,7 @@ struct EditorView: View {
                 Image(systemName: ToolMode.smudge.systemImage)
                 if vm.toolMode == .smudge { Image(systemName: "chevron.down").font(.caption2) }
             }
-            .foregroundStyle(vm.toolMode == .smudge ? .white : Theme.ink)
+            .foregroundStyle(vm.toolMode == .smudge ? Theme.onEmber : Theme.ink)
             .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .smudge ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -823,10 +893,10 @@ struct EditorView: View {
 
     private var eraserButton: some View {
         HStack(spacing: 4) {
-            Image(systemName: vm.eraserBrush == nil ? "eraser" : "eraser.fill")
+            Image(systemName: vm.isBrushErasing ? "eraser.fill" : "eraser")
             if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
         }
-        .foregroundStyle(vm.toolMode == .erase ? .white : Theme.ink)
+        .foregroundStyle(vm.toolMode == .erase ? Theme.onEmber : Theme.ink)
         .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
         .background(vm.toolMode == .erase ? Theme.primary : .clear,
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -845,8 +915,8 @@ struct EditorView: View {
         .accessibilityAction(named: "Erase with current brush") { vm.eraseWithCurrentBrush() }
         .help("Eraser")
         .accessibilityLabel("Eraser")
-        .accessibilityValue(vm.eraserBrush?.title ?? "Standard")
-        .accessibilityHint("Hold to match the drawing brush. Tap again to choose an eraser.")
+        .accessibilityValue(vm.eraserBrush?.title ?? (vm.editableEraser ? "Editable Ink Only" : "Standard"))
+        .accessibilityHint("At 100 percent, erase completely. Lower opacity to use brush texture. Tap again to choose an eraser.")
     }
 
     // Shapes — selects shape mode and opens the shape picker.
@@ -859,7 +929,7 @@ struct EditorView: View {
                 Image(systemName: vm.shapeKind.systemImage)
                 Image(systemName: "chevron.down").font(.caption2)
             }
-            .foregroundStyle(vm.toolMode == .shape ? .white : Theme.ink)
+            .foregroundStyle(vm.toolMode == .shape ? Theme.onEmber : Theme.ink)
             .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .shape ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -929,7 +999,7 @@ struct EditorView: View {
                 Image(systemName: ToolMode.fill.systemImage)
                 if vm.toolMode == .fill { Image(systemName: "chevron.down").font(.caption2) }
             }
-            .foregroundStyle(vm.toolMode == .fill ? .white : Theme.ink)
+            .foregroundStyle(vm.toolMode == .fill ? Theme.onEmber : Theme.ink)
             .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
             .background(vm.toolMode == .fill ? Theme.primary : .clear,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -951,7 +1021,7 @@ struct EditorView: View {
     private var fingerDrawingButton: some View {
         Button { vm.setFingerDrawing(!vm.fingerDrawingEnabled) } label: {
             Image(systemName: vm.fingerDrawingEnabled ? "hand.draw.fill" : "hand.draw")
-                .foregroundStyle(vm.fingerDrawingEnabled ? .white : Theme.ink)
+                .foregroundStyle(vm.fingerDrawingEnabled ? Theme.onEmber : Theme.ink)
                 .frame(minWidth: 44, minHeight: 44)
                 .background(vm.fingerDrawingEnabled ? Theme.primary : .clear,
                             in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -963,7 +1033,7 @@ struct EditorView: View {
     private func toolButton(_ mode: ToolMode) -> some View {
         Button { vm.toolMode = mode } label: {
             Image(systemName: mode.systemImage)
-                .foregroundStyle(vm.toolMode == mode ? .white : Theme.ink)
+                .foregroundStyle(vm.toolMode == mode ? Theme.onEmber : Theme.ink)
                 .frame(minWidth: 44, minHeight: 44)
                 .background(vm.toolMode == mode ? Theme.primary : Color.clear,
                             in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -971,67 +1041,221 @@ struct EditorView: View {
         .accessibilityLabel(mode.title)
     }
 
+    private var adjustmentMenu: some View {
+        Button {
+            dismissCanvasPanel()
+            pagesPanelCollapsed = true
+            showAdjustments = true
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .frame(width: 44, height: 44)
+                .foregroundStyle(showAdjustments ? Theme.onEmber : Theme.ink)
+                .background(showAdjustments ? Theme.primary : .clear, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Adjustments")
+        .help("Adjustments")
+        .popover(isPresented: $showAdjustments, arrowEdge: .top) {
+            AdjustmentsPanel(vm: vm, isPopover: isRegular)
+        }
+    }
+
     /// Occasional actions grouped into an overflow menu to keep the bar uncluttered.
     private var overflowMenu: some View {
-        Menu {
-            Button { vm.commitSelection(); showAddText = true } label: {
-                Label("Add Text", systemImage: "textformat")
-            }
-            Button { vm.commitSelection(); showReplay = true } label: {
-                Label("Replay", systemImage: "play.rectangle")
-            }
-            Button { vm.shapeSnapEnabled.toggle() } label: {
-                Label(vm.shapeSnapEnabled ? "Shape Snap: On" : "Shape Snap: Off",
-                      systemImage: vm.shapeSnapEnabled ? "checkmark.circle" : "circle")
-            }
-            Divider()
-            Deferred { guidesMenuContent }
-            Divider()
-            Button { showPenFeel = true } label: {
-                Label("Pressure and Smoothing", systemImage: "scribble.variable")
-            }
-            Button { vm.commitSelection(); showCast = true } label: {
-                Label("Cast to Screen", systemImage: "rectangle.on.rectangle")
-            }
-            Button { vm.setFingerDrawing(!vm.fingerDrawingEnabled) } label: {
-                Label(vm.fingerDrawingEnabled ? "Finger Drawing: On" : "Finger Drawing: Off",
-                      systemImage: vm.fingerDrawingEnabled ? "hand.draw.fill" : "hand.draw")
-            }
-            Deferred { orientationMenuContent }
-            Menu {
-                Button { photoTarget = .insert; showPhotoPicker = true } label: {
-                    Label("Insert a Photo", systemImage: "photo")
-                }
-                Button { showFileImporter = true } label: {
-                    Label("Insert a File", systemImage: "folder")
-                }
-                Divider()
-                Button { photoTarget = .floating; showPhotoPicker = true } label: {
-                    Label("Floating Reference", systemImage: "rectangle.on.rectangle")
-                }
-                Button { photoTarget = .reference; showPhotoPicker = true } label: {
-                    Label("Import Reference Photo", systemImage: "photo.on.rectangle.angled")
-                }
-            } label: {
-                Label("Add Image", systemImage: "plus.square.on.square")
-            }
-            Button { arImage = vm.exportedImage() } label: {
-                Label("View in AR", systemImage: "arkit")
-            }
-            Menu("Brush Toolbar") {
-                Toggle("Hide Toolbar", isOn: $brushHidden)
-                Toggle("Right Side", isOn: $brushRight)
-            }
-            Button { vm.save() } label: {
-                Label("Save", systemImage: "icloud.and.arrow.up")
-            }
+        Button {
+            dismissCanvasPanel()
+            pagesPanelCollapsed = true
+            showActions = true
         } label: {
-            Image(systemName: "wrench.adjustable")
-                .frame(minWidth: 44, minHeight: 44)
+            Image(systemName: "wrench.adjustable.fill")
+                .frame(width: 44, height: 44)
+                .foregroundStyle(showActions ? Theme.onEmber : Theme.ink)
+                .background(showActions ? Theme.primary : .clear, in: Circle())
                 .contentShape(Rectangle())
         }
         .help("Actions")
-        .accessibilityLabel("More options")
+        .accessibilityLabel("Actions")
+        .accessibilityIdentifier("More options")
+        .popover(isPresented: $showActions, arrowEdge: .top) {
+            ActionsPalette(isPopover: isRegular) { section in
+                actionRows(section)
+            }
+            .onDisappear {
+                let run = afterActions
+                afterActions = nil
+                run?()
+            }
+        }
+    }
+
+    // Wait for the popover to dismiss before presenting a picker or sheet.
+    private func performAction(_ run: @escaping () -> Void) {
+        afterActions = run
+        showActions = false
+    }
+
+    @ViewBuilder private func actionRows(_ section: ActionSection) -> some View {
+        switch section {
+        case .add: addActions
+        case .canvas: canvasActions
+        case .share:
+            ActionGroup {
+                exportRows([.png, .jpeg, .pdf])
+                ActionRow("Contact Sheet", "rectangle.grid.3x1") {
+                    performAction { vm.commitPendingShape(); vm.commitSelection(); showContactSheet = true }
+                }
+            }
+            ActionGroup {
+                ActionRow("Cast to Screen", "rectangle.on.rectangle") {
+                    performAction { vm.commitSelection(); showCast = true }
+                }
+                Divider()
+                ActionRow("View in AR", "arkit") { performAction { arImage = vm.exportedImage() } }
+            }
+        case .video:
+            ActionGroup {
+                ActionRow("Replay", "play.rectangle") {
+                    performAction { vm.commitSelection(); showReplay = true }
+                }
+                Divider()
+                exportRows([.timelapse30, .timelapseFull])
+            }
+        case .prefs: preferenceActions
+        case .help:
+            ActionGroup {
+                ForEach(["Undo with a two-finger tap. Redo with a three-finger tap.",
+                         "Double-tap the canvas with one finger to undo.",
+                         "Pinch to zoom. Choose Canvas → Fit to Canvas to see the whole page.",
+                         "Draw a loop and lift to smooth it. Hold an oval and touch with another finger to make a circle.",
+                         "Open Tutorials beside Sketches to start a guided drawing."], id: \.self) { tip in
+                    Text(tip).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private var addActions: some View {
+        Group {
+            ActionGroup {
+                ActionRow("Insert a File", "folder") { performAction { showFileImporter = true } }
+                Divider()
+                ActionRow("Insert a Photo", "photo") {
+                    performAction { photoTarget = .insert; showPhotoPicker = true }
+                }
+                Divider()
+                ActionRow("Take a Photo", "camera") {
+                    performAction {
+                        Task { @MainActor in
+                            if await SketchCamera.requestAccess() { showCamera = true }
+                            else { vm.showToast("Camera unavailable. Check camera access in Settings.") }
+                        }
+                    }
+                }
+                Divider()
+                ActionRow("Add Text", "textformat") {
+                    performAction { vm.commitSelection(); showAddText = true }
+                }
+            }
+            ActionGroup {
+                ActionRow("Cut", "scissors") { performAction { vm.copyArtwork(cut: true) } }
+                    .disabled(!vm.canCopyArtwork || vm.activeLayerLocked)
+                Divider()
+                ActionRow("Copy", "doc.on.doc") { performAction { vm.copyArtwork(cut: false) } }
+                    .disabled(!vm.canCopyArtwork)
+                Divider()
+                ActionRow("Copy Canvas", "rectangle.on.rectangle") {
+                    performAction {
+                        vm.commitPendingShape()
+                        vm.commitSelection()
+                        UIPasteboard.general.image = LayerCompositor.composite(vm.document,
+                            includeReference: false, includeBackground: true, scale: 1)
+                        vm.showToast("Canvas copied")
+                    }
+                }
+                Divider()
+                ActionRow("Paste", "doc.on.clipboard") {
+                    performAction {
+                        guard let image = UIPasteboard.general.image else {
+                            vm.showToast("Copy an image first")
+                            return
+                        }
+                        vm.commitPendingShape()
+                        vm.commitSelection()
+                        vm.insertImage(image, preserveCanvasSize: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private var canvasActions: some View {
+        Group {
+            ActionGroup {
+                ActionRow("Fit to Canvas", "arrow.up.left.and.arrow.down.right") {
+                    performAction { canvasHandle.resetZoom() }
+                }
+                Divider()
+                guidesMenuContent.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                Divider()
+                orientationMenuContent.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                Divider()
+                ActionRow("Floating Reference", "rectangle.on.rectangle") {
+                    performAction { photoTarget = .floating; showPhotoPicker = true }
+                }
+                Divider()
+                ActionRow("Import Reference Photo", "photo.on.rectangle.angled") {
+                    performAction { photoTarget = .reference; showPhotoPicker = true }
+                }
+            }
+            ActionGroup {
+                ActionRow("Save", "icloud.and.arrow.up") {
+                    performAction { vm.commitPendingShape(); vm.commitSelection(); vm.save() }
+                }
+                Divider()
+                Text("\(Int(vm.document.canvasWidth)) × \(Int(vm.document.canvasHeight)) px   ·   \(vm.document.layers.count) layers")
+                    .font(.subheadline).foregroundStyle(Theme.mutedInk).padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var preferenceActions: some View {
+        Group {
+            ActionGroup {
+                ActionRow("Pressure and Smoothing", "scribble.variable") {
+                    performAction { showPenFeel = true }
+                }
+                Divider()
+                ActionRow(vm.fingerDrawingEnabled ? "Finger Drawing: On" : "Finger Drawing: Off", "hand.draw") {
+                    performAction { vm.setFingerDrawing(!vm.fingerDrawingEnabled) }
+                }
+                Divider()
+                Toggle("Smooth Circles", isOn: $vm.autoRoundEnabled).frame(minHeight: 48)
+                Divider()
+                Toggle("Shape Snap", isOn: $vm.shapeSnapEnabled).frame(minHeight: 48)
+            }
+            ActionGroup {
+                Toggle("Brush Cursor", isOn: $showBrushCursor).frame(minHeight: 48)
+                if isRegular {
+                    Divider()
+                    HStack { Text("Tool Size"); Spacer(); sizeMenuButton }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func exportRows(_ formats: [ShareFormat]) -> some View {
+        ForEach(formats) { format in
+            ActionRow(format.title, format.systemImage) {
+                performAction {
+                    vm.commitPendingShape()
+                    vm.commitSelection()
+                    vm.save()
+                    actionShare = ShareJob(document: vm.document, format: format, destination: .sheet)
+                }
+            }
+            Divider()
+        }
     }
 
     private var widthPopover: some View {
@@ -1312,7 +1536,7 @@ struct EditorView: View {
                     if let t = vm.toast {
                         Text(t)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onEmber)
                             .padding(.horizontal, 14).padding(.vertical, 8)
                             .background(Theme.primary.opacity(0.92), in: Capsule())
                             .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
@@ -1324,18 +1548,31 @@ struct EditorView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-            // Double-tap resets pinch-zoom (handled by PencilKit's own scroll
-            // zoom — a SwiftUI .scaleEffect here breaks Pencil/touch drawing).
-            .onTapGesture(count: 2) { canvasHandle.resetZoom() }
-            // Outside the double-tap view: inside it, every second quick tap
-            // on the card's buttons was taken as the zoom-reset double tap.
+            // Catch the dismissal before it can paint, erase or fill. Keep the
+            // canvas mounted so closing the inspector preserves zoom and pan.
+            // A shape draft already ignores taps and must still accept drags.
+            .overlay {
+                if isRegular && inspector == .brush {
+                    BrushDismissSurface(onContact: dismissCanvasPanel)
+                        .accessibilityHidden(true)
+                } else if isRegular && (inspector != nil || showShortcuts) && vm.toolMode != .shape {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { dismissCanvasPanel() }
+                        .accessibilityHidden(true)
+                }
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                if vm.toolMode == .shape { dismissCanvasPanel() }
+            })
             .overlay(alignment: .topTrailing) {
                 if vm.document.tutorial != nil {
                     Deferred { TutorialCard(vm: vm) }.padding(8)
                 }
             }
         }
-        .padding(16)
+        // Reserve equal space for the fixed ribbon and the right rail.
+        .padding(.horizontal, isRegular ? CanvasWorkspace.gutter : 16)
+        .padding(.vertical, isRegular ? 0 : 16)
     }
 
     /// All layers in order, split around the single persistent PencilKit
@@ -1412,6 +1649,7 @@ struct EditorView: View {
                    onPullPrevious: { vm.previousPageOrCreate() },
                    onTwoFingerTap: { if vm.canUndo { vm.undo() } },
                    onThreeFingerTap: { if vm.canRedo { vm.redo() } },
+                   prepareFingerUndo: { vm.prepareFingerUndo() },
                    onPencilAction: { vm.togglePencilEraser() },
                    onPencilDoubleTap: {
                        switch PenFeelStore.current.pencilDoubleTap {
@@ -1632,6 +1870,30 @@ struct Deferred<Content: View>: View {
     let content: () -> Content
     init(@ViewBuilder _ content: @escaping () -> Content) { self.content = content }
     var body: some View { content() }
+}
+
+/// Close the floating library on contact, even if the Pencil moves before
+/// lift. This view owns the dismissing touch so PencilKit never draws it.
+private struct BrushDismissSurface: UIViewRepresentable {
+    let onContact: () -> Void
+
+    final class Surface: UIView {
+        var onContact: (() -> Void)?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onContact?()
+        }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let surface = Surface()
+        surface.backgroundColor = .clear
+        return surface
+    }
+
+    func updateUIView(_ surface: Surface, context: Context) {
+        surface.onContact = onContact
+    }
 }
 
 struct ARImageBox: Identifiable {

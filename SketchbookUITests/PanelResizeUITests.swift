@@ -1,14 +1,10 @@
 import XCTest
 
-/// Regression: expanding the iPad right side panel shrinks the canvas area,
-/// and the canvas must re-fit to the new size. Before the fix the canvas kept
-/// the old (full-width) zoom scale, so the artwork rendered oversized/clipped
-/// under the panel and the pull-to-flip page gesture (gated on being at the
-/// fit scale) stopped working.
+/// Floating inspectors must preserve canvas alignment and pull-to-flip.
 final class PanelResizeUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testCanvasRefitsWhenSidePanelExpands() throws {
+    func testCanvasStaysFittedWithFloatingLayers() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST_DISABLE_ORIENTATION_LOCK"] = "1"
         app.launchArguments += ["-fingerDrawing", "YES"]
@@ -22,11 +18,10 @@ final class PanelResizeUITests: XCTestCase {
         create.tap()
         sleep(1)
 
-        // The docked panel only exists on iPad / regular width.
-        let expandPanel = app.buttons["Show panel"].firstMatch
-        guard expandPanel.waitForExistence(timeout: 3) else {
-            throw XCTSkip("No docked side panel on this device (compact width)")
-        }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        let canvas = app.descendants(matching: .any)["drawingCanvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        let before = canvas.frame
 
         // Draw something so misregistration would be visible.
         let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
@@ -36,26 +31,22 @@ final class PanelResizeUITests: XCTestCase {
         snapshot("panel-01-drawn-collapsed")
 
         // Fingers must pan (not draw) for the pull-to-flip gesture below.
-        app.buttons["Finger drawing"].firstMatch.tap()
-
-        // Expand the right panel → canvas area shrinks → must re-fit.
-        expandPanel.tap()
-        sleep(2)
+        app.buttons["More options"].firstMatch.tap()
+        app.buttons["actions-Prefs"].firstMatch.tap()
+        app.buttons["Finger Drawing: On"].firstMatch.tap()
+        openLayers(app)
+        XCTAssertTrue(app.buttons["Close Layers"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(before, canvas.frame)
         snapshot("panel-02-expanded")
-
-        // The pull-past-the-bottom-edge page gesture only fires at the fit
-        // scale (zoomScale ≤ minimumZoomScale × 1.02). If the resize left the
-        // canvas at the stale full-width zoom, this pull is silently ignored.
-        let indicator = app.staticTexts["pageIndicator"]
-        XCTAssertTrue(indicator.waitForExistence(timeout: 5))
-        XCTAssertTrue(indicator.label.contains("1 / 1"))
+        app.buttons["Close Layers"].firstMatch.tap()
+        let indicator = app.buttons["pagesMenu"].firstMatch
+        XCTAssertEqual(indicator.value as? String, "Page 1 / 1")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.60))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.12))
         start.press(forDuration: 0.15, thenDragTo: end, withVelocity: 250, thenHoldForDuration: 0.3)
         sleep(2)
         snapshot("panel-03-after-pull")
-        XCTAssertTrue(indicator.label.contains("2 / 2"),
-                      "pull-to-flip must still work after the panel resize (canvas re-fit to the new area)")
+        XCTAssertEqual(indicator.value as? String, "Page 2 / 2")
     }
 
     private func snapshot(_ name: String) {

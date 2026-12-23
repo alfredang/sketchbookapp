@@ -42,6 +42,21 @@ struct LayerEdits: Codable, Equatable {
     var adjusted: Bool { hue != 0 || saturation != 1 || brightness != 0 }
     var active: Bool { (maskEnabled && !mask.isEmpty) || (adjusted && adjustmentEnabled) }
 
+    /// White reveals and black hides. Preview the saved mask even when disabled.
+    func maskThumbnail(size: CGSize) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let rect = CGRect(origin: .zero, size: size)
+            ctx.cgContext.setFillColor(UIColor.white.cgColor)
+            ctx.cgContext.fill(rect)
+            for stroke in mask { stroke.draw(in: ctx.cgContext, size: size) }
+            ctx.cgContext.setBlendMode(.destinationOver)
+            ctx.cgContext.setFillColor(UIColor.black.cgColor)
+            ctx.cgContext.fill(rect)
+        }
+    }
+
     func rendered(_ source: UIImage) -> UIImage {
         var image = source
         if adjusted && adjustmentEnabled {

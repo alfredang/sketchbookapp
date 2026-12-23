@@ -44,6 +44,12 @@ enum StrokeProcessing {
 
     // MARK: - Shape Snap
 
+    static func roundLoop(_ stroke: PKStroke) -> PKStroke? {
+        let points = stroke.path.map { $0.location.applying(stroke.transform) }
+        guard let loop = ShapeRecognizer.roundLoop(points) else { return nil }
+        return rebuild(stroke, along: loop.points)
+    }
+
     /// Replace `stroke` with the fitted shape, keeping its ink, colour and
     /// typical width. nil when no shape fits.
     static func snap(_ stroke: PKStroke) -> (PKStroke, ShapeRecognizer.Kind)? {

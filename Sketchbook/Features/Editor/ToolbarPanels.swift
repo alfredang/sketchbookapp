@@ -24,9 +24,13 @@ struct BrushPanel: View {
 /// the selected category's brushes on the right, each shown as a live stroke
 /// preview rendered by the real brush engine. Embeddable anywhere.
 /// While the eraser is the tool it picks the ERASER's brush (Procreate: any
-/// brush can erase), with the Standard vector eraser pinned on top.
+/// brush can erase), with clean and editable erasers at the top.
 struct BrushPickerContent: View {
     @ObservedObject var vm: EditorViewModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var onTablet: Bool { sizeClass == .regular }
+    var onPick: () -> Void = {}
+    @State private var query = ""
     @State private var category: BrushType.Category = .sparkles
     @State private var studio = false
     @State private var studioSet = StudioBrushSet.all[0]
@@ -75,28 +79,66 @@ struct BrushPickerContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if forEraser { eraserBar } else { settingsBar }
+            if forEraser {
+                eraserBar
+                Text("100% clears completely. Lower opacity to erase with the selected brush texture.")
+                    .font(.caption).foregroundStyle(Theme.mutedInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+            } else { settingsBar }
             Divider()
-            if forEraser { standardEraserRow; Divider() }
-            Picker("Brush collection", selection: $studio) {
-                Text("Classic").tag(false)
-                Text("Studio").tag(true)
+            if forEraser { eraserRow(editable: false); eraserRow(editable: true); Divider() }
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedInk)
+                TextField("Search brushes and sets", text: $query)
+                    .autocorrectionDisabled()
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("Clear search")
+                }
             }
-            .pickerStyle(.segmented)
-            .onChange(of: studio) { _, _ in shortcut = nil }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            library
+            .padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 8).padding(.top, 6)
+            if query.isEmpty {
+                collections
+            } else {
+                searchResults
+            }
         }
-        .sheet(item: $settingsFor) { brush in
+        .fullScreenCover(item: $settingsFor) { brush in
             BrushSettingsView(vm: vm, brush: brush)
-                .presentationDetents([.large])
         }
+    }
+
+    private var searchResults: some View {
+        let grades = PencilGrade.allCases.filter { !forEraser && "Pencil \($0.title)".localizedStandardContains(query) }
+        let results = BrushType.search(query).filter { forEraser || $0 != .pencil }
+        return ScrollView {
+            LazyVStack(spacing: 6) {
+                if results.isEmpty && grades.isEmpty { Text("No matching brushes").foregroundStyle(Theme.mutedInk) }
+                ForEach(results) { brush in brushRow(brush) }
+                ForEach(grades) { grade in pencilRow(grade) }
+            }.padding(8)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .id(query)
+    }
+
+    @ViewBuilder private var collections: some View {
+        Picker("Brush collection", selection: $studio) {
+            Text("Studio").tag(true)
+            Text("Classic").tag(false)
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: studio) { _, _ in shortcut = nil }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        library
     }
 
     /// Current brush + its Brush Settings entry point.
     private var settingsBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: vm.brush.systemImage).foregroundStyle(Theme.primary)
+            Image(systemName: vm.brush.systemImage).foregroundStyle(Theme.emberInk)
             Text(vm.pencilGrade.map { "Pencil \($0.title)" } ?? vm.brush.title)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
             if BrushSettingsStore.isCustomised(vm.brush) {
@@ -116,8 +158,8 @@ struct BrushPickerContent: View {
     /// Eraser mode: the eraser's brush + its Brush Settings.
     private var eraserBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: vm.eraserBrush?.systemImage ?? "eraser").foregroundStyle(Theme.primary)
-            Text(vm.eraserBrush.map { "Erase with \($0.title)" } ?? "Standard Eraser")
+            Image(systemName: vm.eraserBrush?.systemImage ?? "eraser").foregroundStyle(Theme.emberInk)
+            Text(vm.eraserBrush.map { vm.cleanErase ? "Clean erase" : "Erase with \($0.title)" } ?? (vm.editableEraser ? "Editable Ink Only" : "Standard Eraser"))
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
             Spacer()
             if let b = vm.eraserBrush {
@@ -132,33 +174,31 @@ struct BrushPickerContent: View {
         .background(Theme.surface)
     }
 
-    /// PencilKit's vector eraser: strokes stay editable, but it can't erase
-    /// fills, photos or text, and has no texture.
-    private var standardEraserRow: some View {
-        let selected = vm.eraserBrush == nil
-        return Button { vm.selectEraserBrush(nil) } label: {
+    private func eraserRow(editable: Bool) -> some View {
+        let selected = vm.eraserBrush == nil && vm.editableEraser == editable
+        let title = editable ? "Editable Ink Only" : "Standard Eraser"
+        return Button { vm.selectEraserBrush(nil, editable: editable); onPick() } label: {
             HStack(spacing: 10) {
                 Image(systemName: "eraser").font(.title3)
-                    .foregroundStyle(selected ? .white : Theme.primary)
+                    .foregroundStyle(selected ? Theme.onEmber : Theme.emberInk)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Standard Eraser").font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selected ? .white : Theme.ink)
-                    Text(selected
-                         ? "Keeps strokes editable. Pick a brush below to erase with its texture, and to erase fills, photos and text."
-                         : "Keeps strokes editable. Brush erasers flatten the layer.")
+                    Text(title).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
+                    Text(editable ? "Keeps strokes editable. Leaves image pixels intact."
+                                  : "Clears ink and pixels. Flattens the active layer.")
                         .font(.caption)
-                        .foregroundStyle(selected ? .white.opacity(0.85) : Theme.mutedInk)
+                        .foregroundStyle(selected ? Theme.onEmber.opacity(0.85) : Theme.mutedInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(.white) }
+                if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(Theme.onEmber) }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background(selected ? Theme.primary : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .padding(8)
-        .accessibilityLabel("Standard Eraser")
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -170,8 +210,8 @@ struct BrushPickerContent: View {
                 Text(title).font(.caption.weight(selected ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(selected ? .white : Theme.ink)
-            .padding(.horizontal, 8).padding(.vertical, 9)
+            .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
+            .padding(.horizontal, 8).frame(minHeight: 44)
             .background(selected ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 9))
         }
         .accessibilityLabel("\(title) brushes")
@@ -185,6 +225,12 @@ struct BrushPickerContent: View {
                     categoryRow("Favourites", icon: "star.fill", selected: shortcut == .favourites) { shortcut = .favourites }
                     categoryRow("Recent", icon: "clock", selected: shortcut == .recent) { shortcut = .recent }
                     Divider()
+                    if !studio {
+                        categoryRow("Grunge", icon: "tornado", selected: false) {
+                            studioSet = .grungeSet
+                            studio = true
+                        }
+                    }
                     if studio {
                         ForEach(StudioBrushSet.all) { group in
                             categoryRow(group.title, icon: group.brushes.first?.systemImage ?? "paintbrush",
@@ -202,7 +248,7 @@ struct BrushPickerContent: View {
                 .padding(6)
             }
             .id(studio)
-            .frame(width: 124)
+            .frame(width: onTablet ? 152 : 124)
             .background(Theme.surface.opacity(0.6))
 
             Divider()
@@ -251,17 +297,18 @@ struct BrushPickerContent: View {
         Button {
             remember(brush.id)
             if forEraser { vm.selectEraserBrush(brush) } else { vm.selectBrush(brush) }
+            onPick()
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    if ids(favourites).contains(brush.id) { Image(systemName: "star.fill").font(.caption).foregroundStyle(selected ? Color.white : Theme.primary) }
+                    if ids(favourites).contains(brush.id) { Image(systemName: "star.fill").font(.caption).foregroundStyle(selected ? Theme.onEmber : Theme.emberInk) }
                     Text(brush.title)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(selected ? .white : Theme.ink)
+                        .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
                     Spacer()
-                    if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(.white) }
+                    if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(Theme.onEmber) }
                 }
-                BrushStrokePreview(brush: brush, color: selected ? .white : Theme.ink)
+                BrushStrokePreview(brush: brush, color: selected ? Theme.onEmber : Theme.ink, settings: BrushSettingsStore.isCustomised(brush) ? BrushSettingsStore.settings(for: brush) : nil)
                     .frame(height: 38).frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
@@ -279,15 +326,16 @@ struct BrushPickerContent: View {
         Button {
             remember("grade:" + grade.rawValue)
             vm.selectPencilGrade(grade)
+            onPick()
         } label: {
             HStack(spacing: 10) {
                 Text("Pencil \(grade.title)")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(vm.pencilGrade == grade ? .white : Theme.ink)
+                    .foregroundStyle(vm.pencilGrade == grade ? Theme.onEmber : Theme.ink)
                     .frame(width: 84, alignment: .leading)
                 PencilStrokePreview(grade: grade)
                     .frame(height: 30).frame(maxWidth: .infinity)
-                if vm.pencilGrade == grade { Image(systemName: "checkmark").foregroundStyle(.white) }
+                if vm.pencilGrade == grade { Image(systemName: "checkmark").foregroundStyle(Theme.onEmber) }
             }
             .padding(.horizontal, 10).padding(.vertical, 10)
             .background(vm.pencilGrade == grade ? Theme.primary : Theme.surface,
@@ -382,7 +430,7 @@ enum BrushPreviewRenderer {
             var prev: CGPoint?
             for p in pts {
                 let new = StampEngine.scatter(style, from: prev, to: p, brushSize: pointWidth ?? max(width * 1.4, 16),
-                                              color: color.multiplyingAlpha(brush.inkOpacity(settings)))
+                                              color: color.multiplyingAlpha(brush.inkOpacity(settings)), emitted: particles.count)
                 // Like the live brush: only advance once a burst was emitted.
                 if !new.isEmpty || prev == nil { prev = p }
                 particles += new
@@ -409,9 +457,8 @@ enum BrushPreviewRenderer {
                                      opacity: 1, force: pressure * 2, azimuth: .pi / 4, altitude: .pi / 3,
                                      secondaryScale: 1 / max(width, 0.1))
             }
-            var stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
-            stroke = BrushDynamicsEngine.apply(stroke, effective.dynamics(for: brush), taper: effective.taper)
-            strokes = StrokeEffects.apply(effective.effects(for: brush), to: [stroke])
+            let stroke = PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+            strokes = BrushStudioEngine.paint(stroke, brush: brush, settings: effective, absolute: false)
         }
         lastStats = (strokes.count, PKDrawing(strokes: strokes).bounds)
         let img = LayerCompositor.renderDrawing(PKDrawing(strokes: strokes),
@@ -479,6 +526,7 @@ struct LayersPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var batchTransform = false
     @State private var layerQuery = ""
+    @State private var showCoverage = false
     @State private var renamingGroup: UUID?
     @State private var newGroupName = ""
     /// Drag and drop (1.12): the row being dragged and where it would land.
@@ -508,16 +556,17 @@ struct LayersPanel: View {
                     Button("Transform Multiple Layers…") { vm.commitPendingShape(); vm.commitSelection(); batchTransform = true }
                 }
                 Toggle("Isolate selected layer", isOn: $vm.isolateActiveLayer)
-                Section("Layers") {
-                    TextField("Search layers", text: $layerQuery)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .overlay(alignment: .trailing) {
-                            if !layerQuery.isEmpty {
-                                Button { layerQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                    .buttonStyle(.borderless).accessibilityLabel("Clear search")
-                            }
+                Section {
+                    HStack {
+                        Button { showCoverage.toggle() } label: {
+                            Image(systemName: "circle.lefthalf.filled")
+                                .foregroundStyle(showCoverage ? Theme.emberInk : Theme.mutedInk)
+                                .frame(width: 38, height: 44)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showCoverage ? "Show layer artwork" : "Show layer masks")
+                        layerSearch
+                    }
                     let rows = vm.layerRows(matching: layerQuery)
                     if rows.isEmpty { Text("No matching layers").foregroundStyle(.secondary) }
                     ForEach(rows) { row in
@@ -564,7 +613,7 @@ struct LayersPanel: View {
                     Button { vm.duplicateActiveLayer() } label: { Image(systemName: "plus.square.on.square") }
                         .accessibilityLabel("Duplicate Layer")
                         .disabled(!vm.canAddLayer)
-                    Button { vm.addLayer() } label: { Image(systemName: "plus") }
+                    Button { layerQuery = ""; vm.addLayer() } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add Layer")
                         .disabled(!vm.canAddLayer)
                 }
@@ -602,6 +651,18 @@ struct LayersPanel: View {
 }
 
 extension LayersPanel {
+    private var layerSearch: some View {
+        TextField("Search layers", text: $layerQuery)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .overlay(alignment: .trailing) {
+                if !layerQuery.isEmpty {
+                    Button { layerQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless).accessibilityLabel("Clear search")
+                }
+            }
+    }
+
     @ViewBuilder
     func treeRow(_ row: LayerTreeRow) -> some View {
         switch row {
@@ -613,7 +674,7 @@ extension LayersPanel {
         case .layer(let idx, _, let depth):
             if vm.document.layers.indices.contains(idx) {
                 let layer = vm.document.layers[idx]
-                LayerRow(vm: vm, index: idx, layer: layer, depth: depth, deletion: $deletion,
+                LayerRow(vm: vm, index: idx, layer: layer, showCoverage: showCoverage, depth: depth, deletion: $deletion,
                          onRename: {
                              renamingIndex = idx
                              newLayerName = layer.name
@@ -716,7 +777,7 @@ struct LayerGroupRow: View {
                 .foregroundStyle(Theme.mutedInk)
                 .frame(width: 14)
             Image(systemName: group.isCollapsed ? "folder.fill" : "folder")
-                .foregroundStyle(Theme.primary)
+                .foregroundStyle(Theme.emberInk)
                 .frame(width: 44, height: 34)
                 .opacity(group.isVisible ? 1 : 0.35)
             VStack(alignment: .leading, spacing: 2) {
@@ -773,6 +834,38 @@ struct LayerRow: View {
     @ObservedObject var vm: EditorViewModel
     let index: Int
     let layer: Layer
+    var showCoverage: Bool
+    private var preview: some View {
+        let edits = layer.edits
+        let hasMask = edits?.mask.isEmpty == false
+        let width: CGFloat = hasMask && !showCoverage ? 36 : 58
+        let size = vm.document.canvasSize
+        let scale = min(width / size.width, 44 / size.height)
+        return HStack(spacing: 3) {
+            if !showCoverage || !hasMask {
+                Image(uiImage: vm.layerThumbnail(index))
+                    .renderingMode(showCoverage ? .template : .original)
+                    .resizable().scaledToFit()
+                    .foregroundStyle(.white)
+                    .opacity(layer.opacity)
+                    .frame(width: width, height: 44)
+                    .background(showCoverage ? Color.black : Color(white: 0.43))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .accessibilityLabel(showCoverage ? "Coverage for \(layer.name)" : "Artwork for \(layer.name)")
+            }
+            if let edits, hasMask {
+                Image(uiImage: edits.maskThumbnail(size: CGSize(width: size.width * scale, height: size.height * scale)))
+                    .resizable().scaledToFit()
+                    .frame(width: width, height: 44)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay { if !edits.maskEnabled { Image(systemName: "slash.circle.fill").foregroundStyle(.red) } }
+                    .accessibilityLabel("Layer mask")
+                    .accessibilityValue(edits.maskEnabled ? "Enabled" : "Disabled")
+            }
+        }
+        .opacity(layer.isVisible ? 1 : 0.45)
+    }
     var depth: Int = 0
     @Binding var deletion: DeletionPrompt?
     var onRename: () -> Void
@@ -790,16 +883,7 @@ struct LayerRow: View {
             }
             .buttonStyle(.plain)
 
-            // Procreate-style content preview.
-            Image(uiImage: vm.layerThumbnail(index))
-                .resizable()
-                .scaledToFit()
-                .frame(width: 44, height: 34)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Theme.ink.opacity(0.15), lineWidth: 0.5))
-                .opacity(layer.isVisible ? 1 : 0.35)
+            preview
 
             // Plain text (NOT a TextField): tapping a row must select the
             // layer, never focus a text editor / pop the keyboard. Renaming
@@ -816,10 +900,6 @@ struct LayerRow: View {
                         Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.secondary)
                     }
                     if let edits = layer.edits {
-                        if !edits.mask.isEmpty {
-                            Image(systemName: "circle.lefthalf.filled").accessibilityLabel("Layer mask")
-                                .opacity(edits.maskEnabled ? 1 : 0.4)
-                        }
                         if edits.adjusted {
                             Image(systemName: "slider.horizontal.3").accessibilityLabel("Colour adjustment")
                                 .opacity(edits.adjustmentEnabled ? 1 : 0.4)
@@ -848,7 +928,7 @@ struct LayerRow: View {
             Button(action: onOptions) {
                 Text(layer.blend.badge)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(layer.blend == .normal ? Theme.mutedInk : Theme.primary)
+                    .foregroundStyle(layer.blend == .normal ? Theme.mutedInk : Theme.emberInk)
                     .frame(minWidth: 26, minHeight: 26)
                     .background(Theme.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
             }
@@ -856,7 +936,7 @@ struct LayerRow: View {
             .accessibilityLabel("Layer options, blend \(layer.blend.title)")
 
             if index == vm.activeIndex {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.primary)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.emberInk)
             }
             Menu {
                 Button(action: onOptions) { Label("Layer Options…", systemImage: "slider.horizontal.3") }
@@ -945,6 +1025,7 @@ struct LayerRow: View {
         .padding(.leading, CGFloat(depth) * 18)
         .contentShape(Rectangle())
         .onTapGesture { vm.setActiveLayer(index) }
+        .listRowBackground(index == vm.activeIndex ? Theme.primary.opacity(0.22) : Color(uiColor: .secondarySystemGroupedBackground))
     }
 }
 
@@ -1012,7 +1093,7 @@ struct LayerOptionsSheet: View {
                                     Spacer()
                                     Text(mode.badge).font(.caption.weight(.bold)).foregroundStyle(Theme.mutedInk)
                                     if layer.blend == mode {
-                                        Image(systemName: "checkmark").foregroundStyle(Theme.primary)
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.emberInk)
                                     }
                                 }
                             }
