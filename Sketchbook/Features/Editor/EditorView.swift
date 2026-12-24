@@ -508,13 +508,15 @@ struct EditorView: View {
         .padding(.trailing, 2)
     }
 
+    /// Painting tools (brush … layers, colour) first, then Gallery, panels,
+    /// actions and export.
     private var sideToolbar: some View {
         VStack(spacing: 0) {
+            trailingTools
+            Divider().padding(.vertical, 8)
             galleryButton(showTitle: false)
             panelToggle
             leadingTools
-            Divider().padding(.vertical, 8)
-            trailingTools
         }
         .font(.body)
         .foregroundStyle(Theme.ink)
@@ -901,14 +903,11 @@ struct EditorView: View {
             vm.toolMode = .draw
             openPicker(.brush) { showBrushes = true }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: vm.brush.systemImage)
-                Image(systemName: "chevron.down").font(.caption2)
-            }
-            .foregroundStyle(vm.toolMode == .draw ? Theme.onEmber : Theme.ink)
-            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-            .background(vm.toolMode == .draw ? Theme.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Image(systemName: vm.brush.systemImage)
+                .foregroundStyle(vm.toolMode == .draw ? Theme.onEmber : Theme.ink)
+                .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+                .background(vm.toolMode == .draw ? Theme.primary : .clear,
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .help("Brushes")
         .accessibilityLabel("Brushes")
@@ -919,14 +918,11 @@ struct EditorView: View {
         Button {
             if vm.toolMode == .smudge { showWidth = true } else { vm.toolMode = .smudge; Haptics.select() }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: ToolMode.smudge.systemImage)
-                if vm.toolMode == .smudge { Image(systemName: "chevron.down").font(.caption2) }
-            }
-            .foregroundStyle(vm.toolMode == .smudge ? Theme.onEmber : Theme.ink)
-            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-            .background(vm.toolMode == .smudge ? Theme.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Image(systemName: ToolMode.smudge.systemImage)
+                .foregroundStyle(vm.toolMode == .smudge ? Theme.onEmber : Theme.ink)
+                .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+                .background(vm.toolMode == .smudge ? Theme.primary : .clear,
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .help("Smudge")
         .accessibilityLabel("Smudge")
@@ -942,31 +938,28 @@ struct EditorView: View {
     }
 
     private var eraserButton: some View {
-        HStack(spacing: 4) {
-            Image(systemName: vm.isBrushErasing ? "eraser.fill" : "eraser")
-            if vm.toolMode == .erase { Image(systemName: "chevron.down").font(.caption2) }
-        }
-        .foregroundStyle(vm.toolMode == .erase ? Theme.onEmber : Theme.ink)
-        .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-        .background(vm.toolMode == .erase ? Theme.primary : .clear,
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .contentShape(Rectangle())
-        .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
-            .onEnded { gesture in
-                switch gesture {
-                case .first: vm.eraseWithCurrentBrush()
-                case .second: tapEraser()
+        Image(systemName: vm.isBrushErasing ? "eraser.fill" : "eraser")
+            .foregroundStyle(vm.toolMode == .erase ? Theme.onEmber : Theme.ink)
+            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+            .background(vm.toolMode == .erase ? Theme.primary : .clear,
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Rectangle())
+            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                .onEnded { gesture in
+                    switch gesture {
+                    case .first: vm.eraseWithCurrentBrush()
+                    case .second: tapEraser()
+                    }
                 }
-            }
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { tapEraser() }
-        .accessibilityAction(named: "Erase with current brush") { vm.eraseWithCurrentBrush() }
-        .help("Eraser")
-        .accessibilityLabel("Eraser")
-        .accessibilityValue(vm.eraserBrush?.title ?? (vm.editableEraser ? "Editable Ink Only" : "Standard"))
-        .accessibilityHint("At 100 percent, erase completely. Lower opacity to use brush texture. Tap again to choose an eraser.")
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { tapEraser() }
+            .accessibilityAction(named: "Erase with current brush") { vm.eraseWithCurrentBrush() }
+            .help("Eraser")
+            .accessibilityLabel("Eraser")
+            .accessibilityValue(vm.eraserBrush?.title ?? (vm.editableEraser ? "Editable Ink Only" : "Standard"))
+            .accessibilityHint("At 100 percent, erase completely. Lower opacity to use brush texture. Tap again to choose an eraser.")
     }
 
     // Shapes — selects shape mode and opens the shape picker.
@@ -975,14 +968,11 @@ struct EditorView: View {
             vm.toolMode = .shape
             openPicker(.shapes) { showShapes = true }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: vm.shapeKind.systemImage)
-                Image(systemName: "chevron.down").font(.caption2)
-            }
-            .foregroundStyle(vm.toolMode == .shape ? Theme.onEmber : Theme.ink)
-            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-            .background(vm.toolMode == .shape ? Theme.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Image(systemName: vm.shapeKind.systemImage)
+                .foregroundStyle(vm.toolMode == .shape ? Theme.onEmber : Theme.ink)
+                .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+                .background(vm.toolMode == .shape ? Theme.primary : .clear,
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .help("Shapes")
         .accessibilityLabel("Shapes")
@@ -1045,14 +1035,11 @@ struct EditorView: View {
             if vm.toolMode == .fill { showFillColor = true }
             else { vm.toolMode = .fill; Haptics.select() }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: ToolMode.fill.systemImage)
-                if vm.toolMode == .fill { Image(systemName: "chevron.down").font(.caption2) }
-            }
-            .foregroundStyle(vm.toolMode == .fill ? Theme.onEmber : Theme.ink)
-            .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
-            .background(vm.toolMode == .fill ? Theme.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Image(systemName: ToolMode.fill.systemImage)
+                .foregroundStyle(vm.toolMode == .fill ? Theme.onEmber : Theme.ink)
+                .padding(.horizontal, toolPad).frame(minWidth: 44, minHeight: 44)
+                .background(vm.toolMode == .fill ? Theme.primary : .clear,
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .help("Fill")
         .accessibilityLabel("Fill")

@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.14]
+- A new app icon: the squiggle and pencil are back, in the centre of the orange ring.
+- On iPad, the painting tools now sit at the top of the right panel, with simpler icons.
+- QuickMenu, Customise tools and Full screen under Actions, plus keyboard shortcuts and your own finger and Pencil gestures.
+- Drawing Assist keeps strokes on your perspective, isometric or grid guide. Radial symmetry now goes up to 16-way.
+- Mesh Warp bends a selection or a whole layer, and moving a selection can snap to canvas edges and centres.
+- Text layers have letter spacing, line spacing and curved titles.
+- A new Natural Cloud brush, and brushes that go much broader at large sizes.
+- If the app closes unexpectedly, your latest saved changes come back as a separate copy in the Gallery.
+
 ## [1.13]
 - Sketchbook Studio is now LahLah Sketch, with a new pencil icon and warm orange controls. Your sketches stay in your library.
 - Enjoy a larger drawing area, a fixed Undo and Redo ribbon, and brush panels that close on canvas contact.
