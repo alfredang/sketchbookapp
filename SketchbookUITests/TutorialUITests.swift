@@ -96,7 +96,8 @@ final class TutorialUITests: XCTestCase {
         XCTAssertTrue(undo.exists && redo.exists)
         XCTAssertLessThan(undo.frame.midX, frame.minX)
         XCTAssertGreaterThan(redo.frame.midY, undo.frame.midY)
-        XCTAssertLessThan(app.buttons["Layers"].firstMatch.frame.midY, frame.minY)
+        // The painting tools sit in the right panel, beside the page.
+        XCTAssertGreaterThan(app.buttons["Layers"].firstMatch.frame.midX, frame.maxX)
         attach(app, "tutorial-workspace")
         app.buttons["Adjustments"].firstMatch.tap()
         let list = app.scrollViews["adjustmentList"].firstMatch
@@ -109,7 +110,7 @@ final class TutorialUITests: XCTestCase {
         XCTAssertEqual(list.buttons.allElementsBoundByIndex.map { $0.label }, names)
         list.buttons["Hue, Saturation, Brightness"].firstMatch.tap()
         XCTAssertTrue(app.buttons["applyAdjustment"].firstMatch.waitForExistence(timeout: 4))
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["All Adjustments"].firstMatch.tap()
         app.buttons["Close Adjustments"].firstMatch.tap()
         app.buttons["More options"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Insert a File"].firstMatch.waitForExistence(timeout: 4))

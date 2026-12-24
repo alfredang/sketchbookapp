@@ -66,7 +66,7 @@ struct BrushPickerContent: View {
         }
         if list.isEmpty {
             Text(selection == .recent ? "Choose a brush to see it here." : "Hold a brush and choose Add to Favourites.")
-                .font(.subheadline).foregroundStyle(Theme.mutedInk).padding(8)
+                .font(.body).foregroundStyle(Theme.mutedInk).padding(8)
         }
         ForEach(list, id: \.self) { id in
             if let brush = BrushType(rawValue: id) { brushRow(brush) }
@@ -140,14 +140,14 @@ struct BrushPickerContent: View {
         HStack(spacing: 8) {
             Image(systemName: vm.brush.systemImage).foregroundStyle(Theme.emberInk)
             Text(vm.pencilGrade.map { "Pencil \($0.title)" } ?? vm.brush.title)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                .font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
             if BrushSettingsStore.isCustomised(vm.brush) {
-                Text("Custom").font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondary)
+                Text("Custom").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
             }
             Spacer()
             Button { settingsFor = vm.brush } label: {
                 Label("Brush Settings", systemImage: "slider.horizontal.3")
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
             }
             .accessibilityLabel("Brush Settings")
         }
@@ -160,12 +160,12 @@ struct BrushPickerContent: View {
         HStack(spacing: 8) {
             Image(systemName: vm.eraserBrush?.systemImage ?? "eraser").foregroundStyle(Theme.emberInk)
             Text(vm.eraserBrush.map { vm.cleanErase ? "Clean erase" : "Erase with \($0.title)" } ?? (vm.editableEraser ? "Editable Ink Only" : "Standard Eraser"))
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                .font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
             Spacer()
             if let b = vm.eraserBrush {
                 Button { settingsFor = b } label: {
                     Label("Brush Settings", systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.medium))
+                        .font(.body.weight(.medium))
                 }
                 .accessibilityLabel("Eraser Brush Settings")
             }
@@ -182,7 +182,7 @@ struct BrushPickerContent: View {
                 Image(systemName: "eraser").font(.title3)
                     .foregroundStyle(selected ? Theme.onEmber : Theme.emberInk)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(title).font(.body.weight(.semibold))
                         .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
                     Text(editable ? "Keeps strokes editable. Leaves image pixels intact."
                                   : "Clears ink and pixels. Flattens the active layer.")
@@ -206,8 +206,9 @@ struct BrushPickerContent: View {
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.caption).frame(width: 16)
-                Text(title).font(.caption.weight(selected ? .semibold : .regular)).lineLimit(1)
+                Image(systemName: icon).font(onTablet ? .body : .caption).frame(width: onTablet ? 22 : 16)
+                Text(title).font(onTablet ? .body : .caption).fontWeight(selected ? .semibold : .regular)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
@@ -248,7 +249,7 @@ struct BrushPickerContent: View {
                 .padding(6)
             }
             .id(studio)
-            .frame(width: onTablet ? 152 : 124)
+            .frame(width: onTablet ? 172 : 124)
             .background(Theme.surface.opacity(0.6))
 
             Divider()
@@ -303,7 +304,7 @@ struct BrushPickerContent: View {
                 HStack {
                     if ids(favourites).contains(brush.id) { Image(systemName: "star.fill").font(.caption).foregroundStyle(selected ? Theme.onEmber : Theme.emberInk) }
                     Text(brush.title)
-                        .font(.subheadline.weight(.medium))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(selected ? Theme.onEmber : Theme.ink)
                     Spacer()
                     if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(Theme.onEmber) }
@@ -330,9 +331,9 @@ struct BrushPickerContent: View {
         } label: {
             HStack(spacing: 10) {
                 Text("Pencil \(grade.title)")
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(vm.pencilGrade == grade ? Theme.onEmber : Theme.ink)
-                    .frame(width: 84, alignment: .leading)
+                    .frame(width: 92, alignment: .leading)
                 PencilStrokePreview(grade: grade)
                     .frame(height: 30).frame(maxWidth: .infinity)
                 if vm.pencilGrade == grade { Image(systemName: "checkmark").foregroundStyle(Theme.onEmber) }
@@ -521,8 +522,10 @@ private extension DeletionPrompt {
 struct LayersPanel: View {
     @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
-    /// When embedded in the iPad side panel we don't take the full title size.
-    var embedded = false
+    /// Set in the iPad side panel, which has a dialog header instead of a navigation bar.
+    var onClose: (() -> Void)?
+    private var embedded: Bool { onClose != nil }
+    @State private var editMode = EditMode.inactive
     @Environment(\.dismiss) private var dismiss
     @State private var batchTransform = false
     @State private var layerQuery = ""
@@ -539,7 +542,48 @@ struct LayersPanel: View {
     @State private var editTextFor: LayerOptionsTarget?
 
     var body: some View {
-        NavigationStack {
+        if let onClose {
+            VStack(spacing: 0) {
+                DialogHeader(title: "Layers", close: onClose) {
+                    EditButton().foregroundStyle(Theme.emberInk).frame(minWidth: 44, minHeight: 44)
+                    duplicateButton.font(.title3).frame(width: 40, height: 44)
+                    addButton.font(.title3).frame(width: 40, height: 44)
+                }
+                .padding(.horizontal, DialogMetrics.inset).padding(.top, 10)
+                layerList
+                    .scrollContentBackground(.hidden)
+                    .contentMargins(.horizontal, DialogMetrics.inset, for: .scrollContent)
+                    .contentMargins(.top, 6, for: .scrollContent)
+                    .listSectionSpacing(14)
+            }
+            .environment(\.editMode, $editMode)
+        } else {
+            NavigationStack {
+                layerList
+                    .navigationTitle("Layers")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { EditButton() }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                        ToolbarItemGroup(placement: .topBarTrailing) { duplicateButton; addButton }
+                    }
+            }
+        }
+    }
+
+    private var duplicateButton: some View {
+        Button { vm.duplicateActiveLayer() } label: { Image(systemName: "plus.square.on.square") }
+            .accessibilityLabel("Duplicate Layer")
+            .disabled(!vm.canAddLayer)
+    }
+
+    private var addButton: some View {
+        Button { layerQuery = ""; vm.addLayer() } label: { Image(systemName: "plus") }
+            .accessibilityLabel("Add Layer")
+            .disabled(!vm.canAddLayer)
+    }
+
+    private var layerList: some View {
             List {
                 if vm.referenceLayerIndex != nil {
                     Section("Reference Overlay") {
@@ -555,7 +599,7 @@ struct LayersPanel: View {
                 if vm.document.layers.count > 1 {
                     Button("Transform Multiple Layers…") { vm.commitPendingShape(); vm.commitSelection(); batchTransform = true }
                 }
-                Toggle("Isolate selected layer", isOn: $vm.isolateActiveLayer)
+                Toggle("Isolate Selected Layer", isOn: $vm.isolateActiveLayer)
                 Section {
                     HStack {
                         Button { showCoverage.toggle() } label: {
@@ -602,22 +646,6 @@ struct LayersPanel: View {
                     .listRowBackground(Color.clear)
             }
             .confirmDeletion($deletion)
-            .navigationTitle("Layers")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { EditButton() }
-                if !embedded {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { vm.duplicateActiveLayer() } label: { Image(systemName: "plus.square.on.square") }
-                        .accessibilityLabel("Duplicate Layer")
-                        .disabled(!vm.canAddLayer)
-                    Button { layerQuery = ""; vm.addLayer() } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add Layer")
-                        .disabled(!vm.canAddLayer)
-                }
-            }
             .sheet(isPresented: $batchTransform) { LayerBatchView(vm: vm) }
             .sheet(item: $optionsFor) { target in
                 LayerOptionsSheet(vm: vm, index: target.index)
@@ -646,7 +674,6 @@ struct LayersPanel: View {
                 }
                 Button("Cancel", role: .cancel) { renamingIndex = nil }
             }
-        }
     }
 }
 
@@ -784,7 +811,7 @@ struct LayerGroupRow: View {
                 Text(group.name).fontWeight(.semibold).foregroundStyle(Theme.ink).lineLimit(1)
                 Text("\(count) layer\(count == 1 ? "" : "s")"
                      + (group.opacity < 0.999 ? " · \(Int((group.opacity * 100).rounded()))%" : ""))
-                    .font(.caption2).foregroundStyle(Theme.secondary)
+                    .font(.caption).foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 0)
             Menu {
@@ -894,10 +921,10 @@ struct LayerRow: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if layer.isReference {
-                        Text("Reference").font(.caption2).foregroundStyle(Theme.secondary)
+                        Text("Reference").font(.caption).foregroundStyle(Theme.secondary)
                     }
                     if layer.isLocked {
-                        Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.secondary)
+                        Image(systemName: "lock.fill").font(.caption).foregroundStyle(Theme.secondary)
                     }
                     if let edits = layer.edits {
                         if edits.adjusted {
@@ -907,18 +934,18 @@ struct LayerRow: View {
                     }
                     if layer.isClipped == true {
                         Label("Clipped", systemImage: "arrow.turn.left.down")
-                            .font(.caption2).foregroundStyle(Theme.secondary)
+                            .font(.caption).foregroundStyle(Theme.secondary)
                     }
                     if layer.isAlphaLocked == true {
                         Label("Alpha Lock", systemImage: "checkerboard.rectangle")
-                            .font(.caption2).foregroundStyle(Theme.secondary)
+                            .font(.caption).foregroundStyle(Theme.secondary)
                     }
                     if layer.isFillReference == true {
                         Label("Fill Ref", systemImage: "scope")
-                            .font(.caption2).foregroundStyle(Theme.secondary)
+                            .font(.caption).foregroundStyle(Theme.secondary)
                     }
                     if layer.text != nil {
-                        Image(systemName: "textformat").font(.caption2).foregroundStyle(Theme.secondary)
+                        Image(systemName: "textformat").font(.caption).foregroundStyle(Theme.secondary)
                     }
                 }
             }
@@ -1025,7 +1052,7 @@ struct LayerRow: View {
         .padding(.leading, CGFloat(depth) * 18)
         .contentShape(Rectangle())
         .onTapGesture { vm.setActiveLayer(index) }
-        .listRowBackground(index == vm.activeIndex ? Theme.primary.opacity(0.22) : Color(uiColor: .secondarySystemGroupedBackground))
+        .listRowBackground(index == vm.activeIndex ? Theme.primary.opacity(0.22) : Theme.surface)
     }
 }
 

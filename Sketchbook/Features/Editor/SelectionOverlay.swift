@@ -269,84 +269,130 @@ struct SelectionOverlay: View {
     }
 }
 
-/// Floating bar for the Select tool: region shape, Invert, and — with a
-/// selection — transform mode, Flip, Rotate 45°, Duplicate, Delete, Done.
+/// Options for the Select tool: region shape, Invert, and (with a selection)
+/// transform mode, Flip, Rotate 45°, Duplicate, Delete, Done. A scrolling bar on
+/// iPhone; with `onClose` (iPad) a dialog that sits beside the right panel.
 struct SelectionBar: View {
     @State private var showWarp = false
     @AppStorage("editor.transformSnap") private var snapping = false
     @State private var deletion: DeletionPrompt?
     @ObservedObject var vm: EditorViewModel
+    var onClose: (() -> Void)?
+
+    private var isDialog: Bool { onClose != nil }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(SelectionShape.allCases) { shape in
-                    barButton(shape.systemImage, "\(shape.title) selection",
-                              selected: vm.selectionShape == shape) { vm.selectionShape = shape }
-                }
-                barButton("circle.lefthalf.striped.horizontal.inverse", "Invert selection") { vm.invertSelection() }
-                if let s = vm.selection {
-                    Divider().frame(height: 22)
-                    barButton("square.grid.3x3", "Mesh Warp") {
-                        if let issue = vm.warpUnavailable(s) { vm.showToast(issue) }
-                        else { showWarp = true }
-                    }
-                    barButton("scope", "Snap to canvas centre and edges", selected: snapping) { snapping.toggle() }
-                    ForEach(TransformMode.allCases) { mode in
-                        barButton(mode.systemImage, mode.title, selected: vm.transformMode == mode) {
-                            vm.transformMode = mode
-                        }
-                    }
-                    barButton("arrow.left.and.right.righttriangle.left.righttriangle.right",
-                              "Flip selection horizontally") { vm.flipSelection(horizontal: true) }
-                    barButton("arrow.up.and.down.righttriangle.up.righttriangle.down",
-                              "Flip selection vertically") { vm.flipSelection(horizontal: false) }
-                    barButton("rotate.right", "Rotate 45 degrees") { vm.rotateSelection(by: .pi / 4) }
-                    if !s.includesImage {
-                        barButton("plus.square.on.square", "Duplicate selection") { vm.duplicateSelection() }
-                    }
-                    barButton("trash", "Delete selection") {
-                        deletion = DeletionPrompt("Delete selection?", message: "The selected artwork will be removed.") {
-                            vm.deleteSelection()
-                        }
-                    }
-                    barButton("checkmark", "Apply transform", tint: Theme.primary) { vm.commitSelection() }
-                    Text(s.includesImage ? "Layer" : "\(s.indices.count) selected")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.mutedInk)
-                        .padding(.horizontal, 6)
-                        .accessibilityIdentifier("selectionStatus")
-                } else {
-                    Text("Drag to select")
-                        .font(.caption).foregroundStyle(Theme.mutedInk).padding(.horizontal, 6)
-                        .accessibilityIdentifier("selectionStatus")
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 4)
+        Group {
+            if let onClose { dialog(onClose) } else { bar }
         }
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Theme.ink.opacity(0.08), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .confirmDeletion($deletion)
         .sheet(isPresented: $showWarp) {
             if let selected = vm.selection {
                 MeshWarpSheet(image: selected.preview) { grid in vm.applyWarp(grid) }
             }
         }
+    }
+
+    private var bar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                regionButtons
+                if vm.selection != nil {
+                    Divider().frame(height: 22)
+                    transformButtons
+                }
+                status.padding(.horizontal, 6)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+        }
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Theme.ink.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 8)
         .padding(.top, 10)
     }
 
-    private func barButton(_ icon: String, _ label: String, selected: Bool = false, tint: Color = Theme.ink,
-                           action: @escaping () -> Void) -> some View {
+    private func dialog(_ close: @escaping () -> Void) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 2)
+        return VStack(spacing: 8) {
+            DialogHeader(title: "Select", close: close)
+            ActionGroup(inset: 6) {
+                LazyVGrid(columns: columns, spacing: 4) { regionButtons }.padding(.vertical, 6)
+            }
+            status
+            if vm.selection != nil {
+                ActionGroup(inset: 6) {
+                    LazyVGrid(columns: columns, spacing: 4) { transformButtons }.padding(.vertical, 6)
+                }
+            }
+        }
+        .dialogText()
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 10)
+        .frame(width: DialogMetrics.compactWidth)
+        .dialogCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("selectionPanel")
+    }
+
+    @ViewBuilder private var regionButtons: some View {
+        ForEach(SelectionShape.allCases) { shape in
+            barButton(shape.systemImage, "\(shape.title) selection", shape.title,
+                      selected: vm.selectionShape == shape) { vm.selectionShape = shape }
+        }
+        barButton("circle.lefthalf.striped.horizontal.inverse", "Invert selection", "Invert") { vm.invertSelection() }
+    }
+
+    @ViewBuilder private var transformButtons: some View {
+        if let s = vm.selection {
+            barButton("square.grid.3x3", "Mesh Warp", "Warp") {
+                if let issue = vm.warpUnavailable(s) { vm.showToast(issue) }
+                else { showWarp = true }
+            }
+            barButton("scope", "Snap to canvas centre and edges", "Snap", selected: snapping) { snapping.toggle() }
+            ForEach(TransformMode.allCases) { mode in
+                barButton(mode.systemImage, mode.title, mode.title, selected: vm.transformMode == mode) {
+                    vm.transformMode = mode
+                }
+            }
+            barButton("arrow.left.and.right.righttriangle.left.righttriangle.right",
+                      "Flip selection horizontally", "Flip H") { vm.flipSelection(horizontal: true) }
+            barButton("arrow.up.and.down.righttriangle.up.righttriangle.down",
+                      "Flip selection vertically", "Flip V") { vm.flipSelection(horizontal: false) }
+            barButton("rotate.right", "Rotate 45 degrees", "Rotate") { vm.rotateSelection(by: .pi / 4) }
+            if !s.includesImage {
+                barButton("plus.square.on.square", "Duplicate selection", "Duplicate") { vm.duplicateSelection() }
+            }
+            barButton("trash", "Delete selection", "Delete") {
+                deletion = DeletionPrompt("Delete selection?", message: "The selected artwork will be removed.") {
+                    vm.deleteSelection()
+                }
+            }
+            barButton("checkmark", "Apply transform", "Apply", tint: Theme.primary) { vm.commitSelection() }
+        }
+    }
+
+    private var status: some View {
+        let text = vm.selection.map { $0.includesImage ? "Layer" : "\($0.indices.count) selected" } ?? "Drag to select"
+        return Text(text)
+            .font(.caption.weight(vm.selection == nil ? .regular : .semibold))
+            .foregroundStyle(Theme.mutedInk)
+            .accessibilityIdentifier("selectionStatus")
+    }
+
+    private func barButton(_ icon: String, _ label: String, _ caption: String, selected: Bool = false,
+                           tint: Color = Theme.ink, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.body)
-                .foregroundStyle(selected ? Theme.onEmber : tint)
-                .frame(width: 40, height: 40)
-                .background(selected ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .contentShape(Rectangle())
+            if isDialog {
+                DialogTile(title: caption, symbol: icon, selected: selected, tint: tint, height: 52)
+            } else {
+                Image(systemName: icon)
+                    .font(.body)
+                    .foregroundStyle(selected ? Theme.onEmber : tint)
+                    .frame(width: 40, height: 40)
+                    .background(selected ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .contentShape(Rectangle())
+            }
         }
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -5,24 +5,16 @@ import UIKit
 /// live preview of the active layer, then Apply (a single undoable step).
 struct AdjustmentsPanel: View {
     @ObservedObject var vm: EditorViewModel
-    @Environment(\.dismiss) private var dismiss
     let isPopover: Bool
+    let close: () -> Void
     @State private var path: [SketchAdjustment] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 4) {
-                HStack {
-                    Text("Adjustments").font(.title2.bold())
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill").font(.title2)
-                            .foregroundStyle(Theme.mutedInk).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Close Adjustments")
-                }
-                .padding(.leading, 14)
+            VStack(spacing: 10) {
+                DialogHeader(title: "Adjustments", close: close)
                 ScrollView {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 14) {
                         group([.hsb, .colorBalance, .curves, .gradientMap])
                         group(SketchAdjustment.blur)
                         group([.noise, .sharpen, .bloom, .glitch, .halftone, .chromaticAberration])
@@ -32,18 +24,24 @@ struct AdjustmentsPanel: View {
                 }
                 .accessibilityIdentifier("adjustmentList")
             }
-            .font(.body)
-            .foregroundStyle(Theme.ink)
-            .buttonStyle(.plain)
-            .padding(.horizontal, 10).padding(.top, 10)
+            .dialogText()
+            .padding(.horizontal, DialogMetrics.inset).padding(.top, 10)
             .background(Theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SketchAdjustment.self) { adjustment in
-                AdjustmentDetail(vm: vm, adjustment: adjustment) { dismiss() }
-                    .toolbar(.visible, for: .navigationBar)
+                VStack(spacing: 10) {
+                    DialogHeader(title: adjustment.title, closeLabel: "Close Adjustments",
+                                 backLabel: "All Adjustments", back: { path.removeLast() }, close: close)
+                    AdjustmentDetail(vm: vm, adjustment: adjustment) { close() }
+                }
+                .dialogText()
+                .padding(.horizontal, DialogMetrics.inset).padding(.top, 10)
+                .background(Theme.background.ignoresSafeArea())
+                .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .frame(width: isPopover ? 352 : nil, height: isPopover ? 744 : nil)
+        .frame(width: isPopover ? DialogMetrics.width : nil)
+        .frame(idealHeight: isPopover ? 744 : nil, maxHeight: isPopover ? 744 : nil)
     }
 
     private func group(_ items: [SketchAdjustment]) -> some View {
@@ -53,7 +51,7 @@ struct AdjustmentsPanel: View {
                 Button { path.append(item) } label: {
                     Text(item.title)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .accessibilityHint(item.subtitle)
@@ -83,7 +81,7 @@ struct AdjustmentDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 preview
-                Text(adjustment.subtitle).font(.subheadline).foregroundStyle(Theme.mutedInk)
+                DialogHint(adjustment.subtitle)
                 if adjustment.usesGradient { gradientLibrary }
                 controls
                 HStack(spacing: 10) {
@@ -92,10 +90,10 @@ struct AdjustmentDetail: View {
                         refreshPreview()
                     } label: {
                         Text("Reset")
-                            .font(.headline)
+                            .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .foregroundStyle(Theme.ink)
                     }
                     Button {
@@ -104,23 +102,19 @@ struct AdjustmentDetail: View {
                         onApplied()
                     } label: {
                         Text("Apply")
-                            .font(.headline)
+                            .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Theme.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(Theme.primary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .foregroundStyle(Theme.onEmber)
                     }
                     .accessibilityIdentifier("applyAdjustment")
                 }
-                Text("Applies to the current layer. Use Undo to revert.")
-                    .font(.caption).foregroundStyle(Theme.mutedInk)
+                DialogHint("Applies to the current layer. Use Undo to revert.")
             }
-            .padding(16)
+            .padding(.bottom, 14)
         }
-        .background(Theme.background)
         .confirmDeletion($deletion)
-        .navigationTitle(adjustment.title)
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             params = adjustment.defaultParams
             baseImage = vm.adjustmentPreviewBase()
@@ -145,15 +139,15 @@ struct AdjustmentDetail: View {
             }
             // Press and hold to compare with the original (Procreate: Preview).
             Text(showOriginal ? "Original" : "Hold to compare")
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(8)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(Theme.ink.opacity(0.1), lineWidth: 1))
         .onLongPressGesture(minimumDuration: 0.15, perform: {}, onPressingChanged: { showOriginal = $0 })
         .accessibilityLabel("Adjustment preview")
@@ -164,9 +158,9 @@ struct AdjustmentDetail: View {
     private var gradientLibrary: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Gradient Library").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text("Gradient Library").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                 Spacer()
-                Text(library.selected.name).font(.subheadline).foregroundStyle(Theme.mutedInk)
+                Text(library.selected.name).font(.body).foregroundStyle(Theme.mutedInk)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
@@ -180,7 +174,7 @@ struct AdjustmentDetail: View {
                                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(Theme.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                            Text("New").font(.caption2).foregroundStyle(Theme.mutedInk)
+                            Text("New").font(.caption).foregroundStyle(Theme.mutedInk)
                         }
                     }
                     .accessibilityLabel("New gradient")
@@ -193,7 +187,7 @@ struct AdjustmentDetail: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(selected ? Theme.primary : Theme.ink.opacity(0.12),
                                             lineWidth: selected ? 3 : 1))
-                            Text(g.name).font(.caption2).lineLimit(1)
+                            Text(g.name).font(.caption).lineLimit(1)
                                 .foregroundStyle(selected ? Theme.emberInk : Theme.mutedInk)
                                 .frame(width: 64)
                         }
@@ -220,8 +214,8 @@ struct AdjustmentDetail: View {
                 .padding(.vertical, 2)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var controls: some View {
@@ -231,7 +225,7 @@ struct AdjustmentDetail: View {
                     blurControl(param)
                 } else if let options = param.options {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(param.label).font(.subheadline).foregroundStyle(Theme.ink)
+                        Text(param.label).font(.body).foregroundStyle(Theme.ink)
                         Picker(param.label, selection: modeBinding(param)) {
                             ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
                         }
@@ -240,10 +234,10 @@ struct AdjustmentDetail: View {
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(param.label).font(.subheadline).foregroundStyle(Theme.ink)
+                            Text(param.label).font(.body).foregroundStyle(Theme.ink)
                             Spacer()
                             Text(valueLabel(param))
-                                .font(.subheadline.monospacedDigit())
+                                .font(.body.monospacedDigit())
                                 .foregroundStyle(Theme.mutedInk)
                         }
                         Slider(value: binding(param), in: param.range)
@@ -252,8 +246,8 @@ struct AdjustmentDetail: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func blurControl(_ param: AdjustmentParam) -> some View {
@@ -273,7 +267,7 @@ struct AdjustmentDetail: View {
                 Text(String(format: "%.1f px · %.1f%%", radius.wrappedValue, percent.wrappedValue))
                     .monospacedDigit()
             }
-            .font(.subheadline)
+            .font(.body)
             if blurUsesPercent {
                 Slider(value: percent, in: 0...100).accessibilityLabel("Blur percentage")
                 Text("100% is \(Int(limit.rounded())) px on this canvas.").font(.caption).foregroundStyle(Theme.mutedInk)

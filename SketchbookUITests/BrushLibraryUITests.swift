@@ -119,20 +119,11 @@ final class BrushLibraryUITests: XCTestCase {
 
     private func draw(_ app: XCUIApplication, brush: String, category: String?,
                       from: (CGFloat, CGFloat), to: (CGFloat, CGFloat)) {
-        if !app.buttons["\(category ?? "Sparkles") brushes"].firstMatch.exists {
+        if !app.textFields["Search brushes and sets"].firstMatch.exists {
             app.buttons["Brushes"].firstMatch.tap()
             sleep(1)
         }
-        if let category { app.buttons["\(category) brushes"].firstMatch.tap(); sleep(1) }
-        let b = app.buttons[brush].firstMatch
-        // The iPhone sheet shows fewer rows: scroll the brush column to it.
-        var tries = 0
-        while !(b.waitForExistence(timeout: 2) && b.isHittable) && tries < 6 {
-            let col = app.scrollViews.element(boundBy: max(app.scrollViews.count - 1, 0))
-            col.swipeUp(velocity: .slow); tries += 1
-        }
-        XCTAssertTrue(b.exists, "missing brush \(brush)")
-        b.tap()
+        showBrush(app, brush, category: category).tap()
         sleep(1)
         // iPhone presents the picker as a sheet over the canvas: close it.
         let done = app.buttons["Done"].firstMatch

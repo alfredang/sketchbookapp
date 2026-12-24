@@ -288,20 +288,11 @@ final class LiveStrokeUITests: XCTestCase {
     }
 
     private func pickBrush(_ app: XCUIApplication, brush: String, category: String) {
-        if !app.buttons["\(category) brushes"].firstMatch.exists {
+        if !app.textFields["Search brushes and sets"].firstMatch.exists {
             app.buttons["Brushes"].firstMatch.tap()
             sleep(1)
         }
-        app.buttons["\(category) brushes"].firstMatch.tap()
-        sleep(1)
-        let b = app.buttons[brush].firstMatch
-        var tries = 0
-        while !(b.waitForExistence(timeout: 2) && b.isHittable) && tries < 6 {
-            let col = app.scrollViews.element(boundBy: max(app.scrollViews.count - 1, 0))
-            col.swipeUp(velocity: .slow); tries += 1
-        }
-        XCTAssertTrue(b.exists, "missing brush \(brush)")
-        b.tap()
+        showBrush(app, brush, category: category).tap()
         sleep(1)
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 1) { done.tap(); sleep(1) }
@@ -379,20 +370,11 @@ final class LiveStrokeUITests: XCTestCase {
 
     private func draw(_ app: XCUIApplication, brush: String, category: String,
                       from: (CGFloat, CGFloat), to: (CGFloat, CGFloat)) {
-        if !app.buttons["\(category) brushes"].firstMatch.exists {
+        if !app.textFields["Search brushes and sets"].firstMatch.exists {
             app.buttons["Brushes"].firstMatch.tap()
             sleep(1)
         }
-        app.buttons["\(category) brushes"].firstMatch.tap()
-        sleep(1)
-        let b = app.buttons[brush].firstMatch
-        var tries = 0
-        while !(b.waitForExistence(timeout: 2) && b.isHittable) && tries < 6 {
-            let col = app.scrollViews.element(boundBy: max(app.scrollViews.count - 1, 0))
-            col.swipeUp(velocity: .slow); tries += 1
-        }
-        XCTAssertTrue(b.exists, "missing brush \(brush)")
-        b.tap()
+        showBrush(app, brush, category: category).tap()
         sleep(1)
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 1) { done.tap(); sleep(1) }

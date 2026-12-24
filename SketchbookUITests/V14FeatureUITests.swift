@@ -91,7 +91,7 @@ final class V14FeatureUITests: XCTestCase {
         // NOW toggle fill — the pending shape must pick it up live.
         // (Reopen the picker: on a collapsed-panel layout it lives in a sheet.)
         app.buttons["Shapes"].firstMatch.tap()
-        let fill = app.switches["Fill shape"].firstMatch
+        let fill = app.switches["Fill Shape"].firstMatch
         XCTAssertTrue(fill.waitForExistence(timeout: 5))
         fill.tap()
         sleep(1)

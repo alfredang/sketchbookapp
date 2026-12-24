@@ -161,6 +161,28 @@ RealityKit). Live on the App Store (bundle `com.tertiaryinfotech.sketchbookapp`,
 - **Top bar** (1.9): on iPad the trailing tools show the brush size menu (`sizeMenu`);
   Layers lives in the side panel. UI tests open it with `openLayers(app)`
   (`UITestHelpers.swift`), which shows the panel first if needed.
+- **Side panels** (1.15): on a landscape iPad (`sideTools`) the LEFT panel
+  (`brushSidebar`) holds Gallery, Actions, Adjustments, Share, Pages and Quick Tools above
+  size / opacity / undo; the RIGHT panel (`sideToolbar`) holds the painting tools, Select and
+  Transform. Anything opened from a panel is a dialog docked BESIDE it (`leftDialog` /
+  `rightDialog`, padded by `CanvasWorkspace.gutter`; not `.popover`, which covers the panel or
+  runs off the screen there), never above the canvas: a bar in the
+  `workspace` VStack pushes the page down. `SelectionBar` is a top bar on iPhone only.
+  Every dialog is built from `DialogKit.swift` (Actions is the reference): `SideDialog` or
+  `DialogHeader`, `ActionGroup` cards, `ActionRow` / `ActionRowLabel` (menus), `DialogSlider`,
+  `DialogTile`, `DialogHint`, one width (`DialogMetrics.width`; Brushes wider, Select narrower),
+  opening at the top. Two text sizes only: `.body` to read or tap, `.caption` for section heads,
+  tile captions and hints; never `.subheadline` / `.caption2` in a dialog. A new dialog needs its
+  flag in `closeDialogs()` and `dialogOpen`. The app sets its own theme, so test dark with
+  `-theme dark` (the simulator's appearance does nothing). Check with `SidePanelUITests`.
+- **UI tests on iPad** (1.15): iPadOS 26 can open the app in a floating window on an
+  iPad Pro simulator, and every pixel or position test then reads the wrong place. Set full-screen
+  apps on your own simulator first (`xcrun simctl spawn <id> defaults write com.apple.springboard
+  SBChamoisWindowingEnabled -bool false`, the same for `SBFlexibleWindowingEnabled` and
+  `SBMedusaMultitaskingEnabled`, reboot it, reinstall the app). The app remembers the last brush,
+  so a test can fail because an earlier one left Stardust selected: `simctl uninstall` before you
+  rerun a failure. Pick brushes with `showBrush` (`UITestHelpers.swift`), never by swiping "the
+  last scroll view" (it can be the canvas).
 - **Share** (1.9): `Features/Share` commits any pending shape / selection and saves before
   exporting. Instagram needs `LSApplicationQueriesSchemes` [instagram] and
   `NSPhotoLibraryAddUsageDescription` in `App/Info.plist`.

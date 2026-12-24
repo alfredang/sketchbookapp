@@ -9,50 +9,55 @@ struct FillOptionsView: View {
     private let swatches = ["#111418", "#FFFFFF", "#E53935", "#FB8C00",
                             "#FDD835", "#43A047", "#1E88E5", "#8E24AA"]
 
+    var width = DialogMetrics.width
+    let close: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        SideDialog(title: "Fill", width: width, close: close) {
             Picker("Fill style", selection: $vm.fillStyle) {
                 ForEach(FillStyle.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
 
             if vm.fillStyle == .solid {
-                ColorPicker("Fill Color", selection: $vm.color, supportsOpacity: true)
-                    .font(.subheadline.weight(.semibold))
-                swatchRow(selected: vm.color) { vm.color = $0 }
-                HStack {
-                    Text("Threshold")
-                    Spacer()
-                    Text(vm.fillThreshold, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                    Button("Reset") { vm.fillThreshold = 0.12 }
+                ActionGroup {
+                    ColorPicker("Fill Colour", selection: $vm.color, supportsOpacity: true).frame(minHeight: 48)
+                    swatchRow(selected: vm.color) { vm.color = $0 }.padding(.bottom, 14)
                 }
-                Slider(value: $vm.fillThreshold, in: 0...1, step: 0.01)
-                    .accessibilityLabel("Fill threshold")
-                Toggle("Continue after ColourDrop", isOn: $vm.continueFilling)
-                hint("Hold a colour drop still on the canvas, then drag left or right to adjust the threshold. Release to fill. Continue lets you tap more areas.")
+                ActionGroup {
+                    DialogSlider(title: "Threshold", valueText: "\(Int((vm.fillThreshold * 100).rounded()))%",
+                                 value: $vm.fillThreshold, range: 0...1, step: 0.01, label: "Fill threshold")
+                    Divider()
+                    ActionRow("Reset Threshold", "arrow.counterclockwise") { vm.fillThreshold = 0.12 }
+                    Divider()
+                    Toggle("Continue after ColourDrop", isOn: $vm.continueFilling).frame(minHeight: 48)
+                }
+                DialogHint("Hold a colour drop still on the canvas, then drag left or right to adjust the threshold. Release to fill. Continue lets you tap more areas.")
             } else {
-                preview
-                if vm.fillGradientID == nil {
-                    HStack(spacing: 10) {
-                        ColorPicker("From", selection: $vm.color, supportsOpacity: true)
-                        Button { vm.swapFillColors() } label: {
-                            Image(systemName: "arrow.left.arrow.right")
-                                .frame(width: 36, height: 36)
+                ActionGroup {
+                    preview.padding(.vertical, 14)
+                    if vm.fillGradientID == nil {
+                        Divider()
+                        HStack(spacing: 10) {
+                            ColorPicker("From", selection: $vm.color, supportsOpacity: true)
+                            Button { vm.swapFillColors() } label: {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Swap colours")
+                            ColorPicker("To", selection: $vm.fillEndColor, supportsOpacity: true)
                         }
-                        .accessibilityLabel("Swap colours")
-                        ColorPicker("To", selection: $vm.fillEndColor, supportsOpacity: true)
+                        .frame(minHeight: 48)
+                        swatchRow(selected: vm.fillEndColor) { vm.fillEndColor = $0 }.padding(.bottom, 14)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    swatchRow(selected: vm.fillEndColor) { vm.fillEndColor = $0 }
                 }
-                libraryRow
-                hint(vm.fillStyle == .linear
-                     ? "Tap an area to fill it top to bottom, or drag across it to aim the gradient."
-                     : "Tap an area to fill it from its centre, or drag from the centre outwards.")
+                DialogSection("Gradient Library")
+                ActionGroup { libraryRow.padding(.vertical, 12) }
+                DialogHint(vm.fillStyle == .linear
+                           ? "Tap an area to fill it top to bottom, or drag across it to aim the gradient."
+                           : "Tap an area to fill it from its centre, or drag from the centre outwards.")
             }
         }
-        .padding(14).frame(width: 320)
         .presentationCompactAdaptation(.popover)
     }
 
@@ -70,14 +75,15 @@ struct FillOptionsView: View {
     }
 
     private func swatchRow(selected: Color, _ pick: @escaping (Color) -> Void) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             ForEach(swatches, id: \.self) { hex in
                 let c = Color(hex: hex)
                 Circle().fill(c)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 30, height: 30)
                     .overlay(Circle().stroke(Theme.mutedInk.opacity(0.3), lineWidth: 1))
                     .swatchTap(hex) { pick(c) }
                     .colourHighlight(UIColor(selected).hexString == hex, shape: Circle())
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -110,16 +116,11 @@ struct FillOptionsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(selected ? Theme.primary : Theme.mutedInk.opacity(0.3),
                             lineWidth: selected ? 3 : 1))
-            Text(title).font(.caption2).lineLimit(1)
+            Text(title).font(.caption).lineLimit(1)
                 .foregroundStyle(selected ? Theme.emberInk : Theme.mutedInk)
         }
         .frame(width: 64)
         .swatchTap("Gradient \(title)", action: action)
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(Theme.mutedInk)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

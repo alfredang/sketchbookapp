@@ -15,6 +15,10 @@ final class ScreenshotUITests: XCTestCase {
         // is now Pencil-only, so explicitly enable finger drawing (UserDefaults
         // reads -key value launch arguments as overrides).
         app.launchArguments += ["-fingerDrawing", "YES"]
+        // The side panels only show on a landscape iPad.
+        let iPad = UIDevice.current.userInterfaceIdiom == .pad
+        if iPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
         app.launch()
 
         // 1 — Gallery with sample sketches.
@@ -37,6 +41,14 @@ final class ScreenshotUITests: XCTestCase {
             brushes.tap()
             sleep(2)
             snapshot("03-brushes")
+        }
+
+        // 4 — Actions, opened beside the left panel on iPad.
+        if iPad {
+            app.buttons["Close Brushes"].firstMatch.tap()
+            app.buttons["More options"].firstMatch.tap()
+            sleep(2)
+            snapshot("04-actions")
         }
     }
 

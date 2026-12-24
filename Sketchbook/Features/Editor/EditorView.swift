@@ -68,6 +68,12 @@ struct EditorView: View {
     @State private var showContactSheet = false
     @State private var actionShare: ShareJob?
     @State private var showShortcuts = false
+    /// iPad: the Select tool's options, a dialog beside the right panel.
+    @State private var showSelectionPanel = true
+    @State private var showSmudgeOptions = false
+    @State private var showShare = false
+    @State private var showPages = false
+    @State private var showTransform = false
     @State private var pagesPanelCollapsed = true
 
     // Confirmation for destructive "all pages" actions.
@@ -91,8 +97,7 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { window in
-            workspace(sideTools: isRegular && !canvasOnly && vm.document.tutorial == nil && CanvasWorkspace.usesSideTools(
-                in: window.size, page: vm.document.canvasSize))
+            workspace(sideTools: isRegular && !canvasOnly && CanvasWorkspace.usesSideTools(in: window.size))
         }
         .statusBarHidden(isRegular || canvasOnly)
         .ignoresSafeArea(.container, edges: isRegular ? .bottom : [])
@@ -175,7 +180,7 @@ struct EditorView: View {
         .onChange(of: vm.width) { _, _ in vm.rememberBrush() }
         .onChange(of: vm.brushOpacity) { _, _ in vm.rememberBrush() }
         .onChange(of: inspector) { _, tab in
-            if tab != nil { showShortcuts = false }
+            if tab != nil { showShortcuts = false; closeDialogs() }
         }
         .onChange(of: isRegular) { _, _ in inspector = nil; showShortcuts = false; pagesPanelCollapsed = true }
         .onChange(of: scenePhase) { _, phase in
@@ -192,6 +197,9 @@ struct EditorView: View {
         }
         .onChange(of: vm.toolMode) { _, mode in
             if mode != .shape && mode != .draw { inspector = nil }
+            if mode == .lasso { showSelectionPanel = true }
+            showFillColor = false
+            showSmudgeOptions = false
             // Shape/fill/stardust placement maps taps at the fit scale; snap zoom
             // so the overlay registers with the canvas content.
             if mode == .shape || mode == .fill || mode == .lasso { canvasHandle.resetZoom() }
@@ -259,7 +267,7 @@ struct EditorView: View {
             .accessibilityLabel("Next page")
 
             Divider().frame(height: 18)
-            pagesMenu
+            pagesMenu(docked: false)
         }
         .font(.title3)
         .tint(Theme.primary)
@@ -272,40 +280,13 @@ struct EditorView: View {
 
     /// Page management: add before/after, clear, delete. Destructive actions
     /// for "all" are confirmed before running.
-    private var pagesMenu: some View {
-        Menu {
-            if isRegular {
-                Button("Show pages", systemImage: "sidebar.left") {
-                    inspector = nil
-                    pagesPanelCollapsed = false
-                }
-                Section("Page \(vm.currentPage + 1) of \(vm.pageCount)") {
-                    Button("Previous Page") { vm.previousPage() }.disabled(vm.currentPage == 0)
-                    Button("Next Page") { vm.nextPage() }.disabled(vm.currentPage + 1 == vm.pageCount)
-                }
+    private func pagesMenu(docked: Bool) -> some View {
+        Group {
+            if docked {
+                Button { toggleDialog($showPages) } label: { dockIcon("doc.on.doc", open: showPages) }
+            } else {
+                pagesPopUp
             }
-            Button { vm.addPageBefore() } label: { Label("Add Page Before", systemImage: "arrow.up.to.line") }
-            Button { vm.addPageAfter() } label: { Label("Add Page After", systemImage: "arrow.down.to.line") }
-            Divider()
-            Button { requestClearPage() } label: { Label("Clear Current Page", systemImage: "eraser") }
-            Button { confirm = .clearAll } label: { Label("Clear All Pages", systemImage: "eraser.line.dashed") }
-            Divider()
-            Button(role: .destructive) {
-                deletion = DeletionPrompt("Delete page \(vm.currentPage + 1)?",
-                                          message: vm.document.pages.count == 1
-                                            ? "This is the only page. Its contents will be cleared."
-                                            : "All layers on this page will be removed.") {
-                    vm.deleteCurrentPage()
-                }
-            } label: {
-                Label("Delete Current Page", systemImage: "trash")
-            }
-            Button(role: .destructive) { confirm = .deleteAll } label: {
-                Label("Delete All Pages", systemImage: "trash.slash")
-            }
-        } label: {
-            Image(systemName: "doc.on.doc")
-                .frame(minWidth: isRegular ? 44 : nil, minHeight: isRegular ? 44 : nil)
         }
         .accessibilityIdentifier("pagesMenu")
         .accessibilityLabel("Pages")
@@ -322,6 +303,77 @@ struct EditorView: View {
                 EmptyView()
             }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func requestDeletePage() {
+        deletion = DeletionPrompt("Delete page \(vm.currentPage + 1)?",
+                                  message: vm.document.pages.count == 1
+                                    ? "This is the only page. Its contents will be cleared."
+                                    : "All layers on this page will be removed.") {
+            vm.deleteCurrentPage()
+        }
+    }
+
+    private func showPagesSidebar() {
+        dismissCanvasPanel()
+        pagesPanelCollapsed = false
+    }
+
+    private var pagesDialog: some View {
+        SideDialog(title: "Pages", close: closeDialogs) {
+            ActionGroup {
+                ActionRow("Show Pages", "sidebar.left") { showPagesSidebar() }
+            }
+            DialogSection("Page \(vm.currentPage + 1) of \(vm.pageCount)")
+            ActionGroup {
+                ActionRow("Previous Page", "chevron.up") { vm.previousPage() }.disabled(vm.currentPage == 0)
+                Divider()
+                ActionRow("Next Page", "chevron.down") { vm.nextPage() }.disabled(vm.currentPage + 1 == vm.pageCount)
+            }
+            ActionGroup {
+                ActionRow("Add Page Before", "arrow.up.to.line") { pick { vm.addPageBefore() } }
+                Divider()
+                ActionRow("Add Page After", "arrow.down.to.line") { pick { vm.addPageAfter() } }
+            }
+            ActionGroup {
+                ActionRow("Clear Current Page", "eraser") { pick { requestClearPage() } }
+                Divider()
+                ActionRow("Clear All Pages", "eraser.line.dashed") { pick { confirm = .clearAll } }
+                Divider()
+                ActionRow("Delete Current Page", "trash", role: .destructive) { pick { requestDeletePage() } }
+                Divider()
+                ActionRow("Delete All Pages", "trash.slash", role: .destructive) { pick { confirm = .deleteAll } }
+            }
+        }
+    }
+
+    private var pagesPopUp: some View {
+        Menu {
+            if isRegular {
+                Button("Show Pages", systemImage: "sidebar.left") { showPagesSidebar() }
+                Section("Page \(vm.currentPage + 1) of \(vm.pageCount)") {
+                    Button("Previous Page") { vm.previousPage() }.disabled(vm.currentPage == 0)
+                    Button("Next Page") { vm.nextPage() }.disabled(vm.currentPage + 1 == vm.pageCount)
+                }
+            }
+            Button { vm.addPageBefore() } label: { Label("Add Page Before", systemImage: "arrow.up.to.line") }
+            Button { vm.addPageAfter() } label: { Label("Add Page After", systemImage: "arrow.down.to.line") }
+            Divider()
+            Button { requestClearPage() } label: { Label("Clear Current Page", systemImage: "eraser") }
+            Button { confirm = .clearAll } label: { Label("Clear All Pages", systemImage: "eraser.line.dashed") }
+            Divider()
+            Button(role: .destructive) {
+                requestDeletePage()
+            } label: {
+                Label("Delete Current Page", systemImage: "trash")
+            }
+            Button(role: .destructive) { confirm = .deleteAll } label: {
+                Label("Delete All Pages", systemImage: "trash.slash")
+            }
+        } label: {
+            Image(systemName: "doc.on.doc")
+                .frame(minWidth: isRegular ? 44 : nil, minHeight: isRegular ? 44 : nil)
         }
     }
 
@@ -359,21 +411,44 @@ struct EditorView: View {
     private func dismissCanvasPanel() {
         inspector = nil
         showShortcuts = false
+        closeDialogs()
+    }
+
+    private func closeDialogs() {
+        showActions = false
+        showAdjustments = false
+        showFillColor = false
+        showSmudgeOptions = false
+        showShare = false
+        showPages = false
+        showTransform = false
+        showWidth = false
+    }
+
+    /// Close the dialog, then do what its row asked for.
+    private func pick(_ run: () -> Void) {
+        withAnimation(.easeOut(duration: 0.18)) { closeDialogs() }
+        run()
     }
 
     private func workspace(sideTools: Bool) -> some View {
         VStack(spacing: 0) {
             if !sideTools && !canvasOnly { Deferred { topBar }; Divider() }
-            if vm.isolateActiveLayer && !canvasOnly {
-                Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
-                    .font(.caption.bold()).padding(6)
+            // iPhone only: on iPad nothing may open above the canvas (it pushed the
+            // page down); these are dialogs beside the side panels instead.
+            if !isRegular && !canvasOnly {
+                if vm.isolateActiveLayer { showAllLayersButton.padding(6) }
+                if vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
             }
-            if !canvasOnly && vm.toolMode == .lasso { SelectionBar(vm: vm).padding(.bottom, 6) }
             Deferred { canvasArea }
                 .background(Theme.background)
                 .overlay(alignment: .bottom) { if !isRegular && !canvasOnly { Deferred { pageControl } } }
                 .overlay(alignment: .leading) {
-                    if !canvasOnly { Deferred { brushSidebar } }
+                    if !canvasOnly {
+                        Deferred { brushSidebar(sideTools: sideTools) }
+                            // Clear of the floating iPad window controls.
+                            .padding(.top, sideTools ? 44 : 0).padding(.bottom, sideTools ? 8 : 0)
+                    }
                 }
                 .overlay {
                     if !canvasOnly, let photo = floatingPhoto {
@@ -399,69 +474,107 @@ struct EditorView: View {
                 .overlay(alignment: .topLeading) {
                     if isRegular && !pagesPanelCollapsed && !canvasOnly {
                         PagesSidebar(vm: vm) { pagesPanelCollapsed = true }
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
-                            .shadow(radius: 12).padding(8)
-                            .padding(.leading, CanvasWorkspace.gutter)
+                            .dialogCard().padding(.vertical, 8)
+                            .padding(.leading, CanvasWorkspace.gutter + 6)
+                    }
+                }
+                // At the top like the other dialogs, but clear of a tutorial's card.
+                .overlay(alignment: vm.document.tutorial == nil ? .topTrailing : .trailing) {
+                    if isRegular && !canvasOnly && inspector == nil {
+                        VStack(alignment: .trailing, spacing: 10) {
+                            if vm.toolMode == .lasso && showSelectionPanel && !showTransform {
+                                Deferred { SelectionBar(vm: vm) { showSelectionPanel = false } }
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                            }
+                            if vm.isolateActiveLayer {
+                                showAllLayersButton.padding(10)
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.trailing, CanvasWorkspace.gutter + 6)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if sideTools {
+                        leftDialog.padding(.vertical, 8).padding(.leading, CanvasWorkspace.gutter + 6)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
+                    if sideTools {
+                        rightDialog.padding(.vertical, 8).padding(.trailing, CanvasWorkspace.gutter + 6)
+                    }
+                }
+                // Quick Tools opens beside the panel that holds its button.
+                .overlay(alignment: sideTools ? .topLeading : .topTrailing) {
                     if isRegular && showShortcuts && !canvasOnly {
                         shortcuts
                             .padding(.vertical, 8)
-                            .padding(.trailing, CanvasWorkspace.gutter)
-                    } else if isRegular && !canvasOnly, let inspector {
+                            .padding(sideTools ? .leading : .trailing, CanvasWorkspace.gutter + 6)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if isRegular && !canvasOnly, let inspector {
                         EditorSidePanel(vm: vm, tab: inspector,
                                         onCollapse: { self.inspector = nil })
                             .padding(.vertical, 8)
-                            .padding(.trailing, CanvasWorkspace.gutter)
+                            .padding(.trailing, CanvasWorkspace.gutter + 6)
                     }
                 }
         }
     }
 
-    private var panelToggle: some View {
-        let open = showShortcuts || inspector != nil
+    private var showAllLayersButton: some View {
+        Button("Showing selected layer only · Show all") { vm.isolateActiveLayer = false }
+            .font(.caption.bold())
+    }
+
+    private func panelToggle(onLeft: Bool) -> some View {
+        let open = showShortcuts || (!onLeft && inspector != nil)
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) {
                 pagesPanelCollapsed = true
-                inspector = nil
+                dismissCanvasPanel()
                 showShortcuts = !open
             }
         } label: {
-            Image(systemName: open ? "chevron.right" : "sidebar.right")
-                .frame(width: 44, height: 44)
+            if onLeft {
+                dockIcon("sidebar.left", open: open)
+            } else {
+                Image(systemName: open ? "chevron.right" : "sidebar.right").frame(width: 44, height: 44)
+            }
         }
         .accessibilityLabel(open ? "Collapse panel" : "Show panel")
     }
 
+    /// A panel button, filled while the dialog it opened is showing.
+    private func dockIcon(_ symbol: String, open: Bool) -> some View {
+        Image(systemName: symbol)
+            .frame(width: 44, height: 44)
+            .foregroundStyle(open ? Theme.onEmber : Theme.ink)
+            .background(open ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Rectangle())
+    }
+
     private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Quick Tools").font(.headline)
-                Spacer()
-                Button { showShortcuts = false } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel("Close Quick Tools")
+        SideDialog(title: "Quick Tools", close: { showShortcuts = false }) {
+            ActionGroup {
+                Toggle("Smooth Circles", isOn: $vm.autoRoundEnabled).frame(minHeight: 48)
+                Divider()
+                Toggle("Shape Snap", isOn: $vm.shapeSnapEnabled).frame(minHeight: 48)
             }
-            Divider()
-            Toggle("Smooth Circles", isOn: $vm.autoRoundEnabled)
-            Toggle("Shape Snap", isOn: $vm.shapeSnapEnabled)
-            Divider()
-            guidesMenuContent
-            Button { showShortcuts = false; showPenFeel = true } label: {
-                Label("Pressure and Smoothing", systemImage: "scribble.variable")
+            ActionGroup {
+                guidesMenuContent
+                Divider()
+                ActionRow("Pressure and Smoothing", "scribble.variable") { showShortcuts = false; showPenFeel = true }
             }
-            Button { showShortcuts = false; vm.commitSelection(); showAddText = true } label: {
-                Label("Add Text", systemImage: "textformat")
-            }
-            Button { showShortcuts = false; vm.commitSelection(); showReplay = true } label: {
-                Label("Replay", systemImage: "play.rectangle")
+            ActionGroup {
+                ActionRow("Add Text", "textformat") { showShortcuts = false; vm.commitSelection(); showAddText = true }
+                Divider()
+                ActionRow("Replay", "play.rectangle") { showShortcuts = false; vm.commitSelection(); showReplay = true }
             }
         }
-        .buttonStyle(.bordered)
-        .padding(16).frame(width: 280)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+        .dialogCard()
     }
 
     @ViewBuilder private var historyButtons: some View {
@@ -494,7 +607,7 @@ struct EditorView: View {
 
     private var panelRail: some View {
         VStack(spacing: 6) {
-            panelToggle
+            panelToggle(onLeft: false)
             Divider().frame(width: 26)
             Button { canvasHandle.resetZoom() } label: { railItem("Fit", "arrow.up.left.and.arrow.down.right") }
             Button { vm.isRulerActive.toggle() } label: {
@@ -508,21 +621,39 @@ struct EditorView: View {
         .padding(.trailing, 2)
     }
 
-    /// Painting tools (brush … layers, colour) first, then Gallery, panels,
-    /// actions and export.
+    /// Right panel: painting tools (brush … layers, colour), then selection
+    /// and transform. Everything opened from here appears to its left.
     private var sideToolbar: some View {
         VStack(spacing: 0) {
-            trailingTools
+            trailingTools(docked: true)
             Divider().padding(.vertical, 8)
-            galleryButton(showTitle: false)
-            panelToggle
-            leadingTools
+            toolButton(.lasso)
+            Button { toggleDialog($showTransform) } label: { dockIcon("crop.rotate", open: showTransform) }
+                .help("Transform")
+                .accessibilityLabel("Transform")
         }
         .font(.body)
         .foregroundStyle(Theme.ink)
         .frame(width: CanvasWorkspace.gutter)
         .padding(.vertical, 4)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Top of the left panel: Gallery and the document-level menus. Everything
+    /// opened from here appears to its right.
+    @ViewBuilder private var documentTools: some View {
+        VStack(spacing: 0) {
+            galleryButton(showTitle: false)
+            Deferred { overflowMenu(docked: true) }
+            Deferred { adjustmentMenu(docked: true) }
+            Button { toggleDialog($showShare) } label: { dockIcon("square.and.arrow.up", open: showShare) }
+                .help("Share")
+                .accessibilityLabel("Share")
+                .accessibilityIdentifier("shareMenu")
+            pagesMenu(docked: true)
+            panelToggle(onLeft: true)
+        }
+        Divider().frame(width: 26)
     }
 
     // MARK: - Top toolbar
@@ -541,7 +672,7 @@ struct EditorView: View {
                         HStack(spacing: 4) {
                             Deferred { leadingTools }
                             Spacer(minLength: 16)
-                            Deferred { trailingTools }
+                            Deferred { trailingTools(docked: false) }
                         }
                         Deferred { toolStrip }
                     }
@@ -559,10 +690,10 @@ struct EditorView: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 2) {
                             Spacer(minLength: 0)
-                            Deferred { trailingTools }
+                            Deferred { trailingTools(docked: false) }
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 2) { Deferred { trailingTools } }
+                            HStack(spacing: 2) { Deferred { trailingTools(docked: false) } }
                         }
                     }
                 }
@@ -580,7 +711,7 @@ struct EditorView: View {
             HStack(spacing: 4) {
                 Deferred { leadingTools }
                 Divider().frame(height: 28)
-                Deferred { trailingTools }
+                Deferred { trailingTools(docked: false) }
             }
             .padding(.horizontal, 2)
         }
@@ -595,7 +726,7 @@ struct EditorView: View {
             if vm.save() { dismiss() }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
+                Image(systemName: "house")
                 if showTitle { Text("Gallery").font(.body.weight(.medium)) }
             }
             .frame(minWidth: 44, minHeight: 44)
@@ -608,10 +739,10 @@ struct EditorView: View {
     /// Left cluster: actions, adjustments, selection, transform, guides.
     @ViewBuilder
     private var leadingTools: some View {
-        Deferred { overflowMenu }
-        Deferred { adjustmentMenu }
+        Deferred { overflowMenu(docked: false) }
+        Deferred { adjustmentMenu(docked: false) }
         ShareMenuButton(vm: vm)
-        if isRegular { pagesMenu }
+        if isRegular { pagesMenu(docked: false) }
         toolButton(.lasso)
         transformMenuButton
         if !isRegular { gridMenuButton }
@@ -619,14 +750,14 @@ struct EditorView: View {
 
     /// Right cluster: brush, eraser, shapes, fill, finger toggle, layers, colour.
     @ViewBuilder
-    private var trailingTools: some View {
+    private func trailingTools(docked: Bool) -> some View {
         ForEach(PaintingControl.ordered(toolbarOrder)) { control in
             switch control {
             case .brush: brushButton
-            case .smudge: smudgeButton
+            case .smudge: smudgeButton(docked: docked)
             case .eraser: eraserButton
             case .shapes: shapesButton
-            case .fill: fillButton
+            case .fill: fillButton(docked: docked)
             case .fingerDrawing: if !isRegular { fingerDrawingButton }
             }
         }
@@ -729,15 +860,17 @@ struct EditorView: View {
 
     /// Fixed left sidebar (Procreate layout): brush SIZE on top, the
     /// eyedropper, brush OPACITY below, then undo / redo. Each slider is
-    /// labelled for VoiceOver, shows its value, and previews the dab while dragging. Size
+    /// labelled for VoiceOver, shows its value, and previews the dab while dragging. On a
+    /// landscape iPad, Gallery and the document menus sit above them. Size
     /// follows the eraser when the eraser is the active tool.
-    private var brushSidebar: some View {
+    private func brushSidebar(sideTools: Bool) -> some View {
         let erasing = vm.toolMode == .erase
         let smudging = vm.toolMode == .smudge
         let sizeValue = vm.toolSizePercent
         let diameter = vm.toolDiameter
         let screenDiameter = vm.screenDiameter(zoom: canvasZoom > 0 ? canvasZoom : 1)
         return VStack(spacing: 6) {
+            if sideTools { documentTools }
             if !isRegular { sidebarTitle(smudging ? "Smudge" : erasing ? "Eraser" : "Size", icon: "circle.circle") }
             VerticalSlider(value: $vm.toolSizePercent, range: 1...100,
                            label: smudging ? "Smudge size" : erasing ? "Eraser size" : "Brush size slider",
@@ -750,15 +883,16 @@ struct EditorView: View {
             }
             .frame(minHeight: 24, maxHeight: isRegular ? 150 : 104)
             // The value doubles as the size-options button.
-            Button { showWidth.toggle() } label: {
+            Button { if sideTools { toggleDialog($showWidth) } else { showWidth.toggle() } } label: {
                 Text("\(Int(sizeValue.rounded()))%")
                     .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(sideTools && showWidth ? Theme.onEmber : Theme.ink)
                     .frame(width: 40, height: 22)
-                    .background(Theme.ink.opacity(0.06), in: Capsule())
+                    .background(sideTools && showWidth ? Theme.primary : Theme.ink.opacity(0.06), in: Capsule())
             }
             .accessibilityLabel("Size options")
             .accessibilityValue("\(Int(sizeValue.rounded()))%")
-            .popover(isPresented: $showWidth) { widthPopover.presentationCompactAdaptation(.popover) }
+            .popover(isPresented: sideTools ? .constant(false) : $showWidth) { sizeDialog.presentationCompactAdaptation(.popover) }
 
             // Eyedropper (Procreate's modify button): tap, then touch the canvas.
             Button {
@@ -870,8 +1004,8 @@ struct EditorView: View {
                     .frame(width: max(4, min(vm.toolDiameter * 0.45, 18)), height: max(4, min(vm.toolDiameter * 0.45, 18)))
                     .frame(width: 18, height: 18)
                 Text("\(Int(current.rounded()))%")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                Image(systemName: "chevron.down").font(.caption2)
+                    .font(.body.monospacedDigit())
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
             }
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 8)
@@ -914,9 +1048,11 @@ struct EditorView: View {
     }
 
     // Smudge — tap to select; tap again (when active) for size + strength.
-    private var smudgeButton: some View {
+    private func smudgeButton(docked: Bool) -> some View {
         Button {
-            if vm.toolMode == .smudge { showWidth = true } else { vm.toolMode = .smudge; Haptics.select() }
+            if vm.toolMode == .smudge {
+                if docked { toggleDialog($showSmudgeOptions) } else { showWidth = true }
+            } else { vm.toolMode = .smudge; Haptics.select() }
         } label: {
             Image(systemName: ToolMode.smudge.systemImage)
                 .foregroundStyle(vm.toolMode == .smudge ? Theme.onEmber : Theme.ink)
@@ -1026,13 +1162,42 @@ struct EditorView: View {
         .accessibilityLabel("Transform")
     }
 
+    private var transformDialog: some View {
+        SideDialog(title: "Transform", close: closeDialogs) {
+            ActionGroup {
+                ForEach(TransformMode.allCases) { mode in
+                    if mode != TransformMode.allCases.first { Divider() }
+                    ActionRow(mode.title, mode.systemImage) {
+                        pick { showSelectionPanel = true; vm.beginTransform(mode) }
+                    }
+                }
+            }
+            ActionGroup {
+                ActionRow("Flip Horizontal", "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+                    pick { vm.flipSelectionOrLayer(horizontal: true) }
+                }
+                Divider()
+                ActionRow("Flip Vertical", "arrow.up.and.down.righttriangle.up.righttriangle.down") {
+                    pick { vm.flipSelectionOrLayer(horizontal: false) }
+                }
+                Divider()
+                ActionRow("Rotate 45°", "rotate.right") { pick { vm.rotateSelectionOrLayer(by: .pi / 4) } }
+            }
+            ActionGroup {
+                ActionRow("Fit to Canvas", "arrow.up.left.and.down.right.magnifyingglass") {
+                    pick { canvasHandle.resetZoom() }
+                }
+            }
+        }
+    }
+
     /// Fill tool — tap to select; tap again (when active) for the colour
     /// dialog. Opening the dialog on the FIRST tap would swallow the next
     /// canvas tap as a popover dismissal, forcing an extra tap before every
     /// fill (mirrors the eraser button's tap-again-for-size pattern).
-    private var fillButton: some View {
+    private func fillButton(docked: Bool) -> some View {
         Button {
-            if vm.toolMode == .fill { showFillColor = true }
+            if vm.toolMode == .fill { if docked { toggleDialog($showFillColor) } else { showFillColor = true } }
             else { vm.toolMode = .fill; Haptics.select() }
         } label: {
             Image(systemName: ToolMode.fill.systemImage)
@@ -1043,13 +1208,15 @@ struct EditorView: View {
         }
         .help("Fill")
         .accessibilityLabel("Fill")
-        .popover(isPresented: $showFillColor) { fillColorPopover }
+        .popover(isPresented: docked ? .constant(false) : $showFillColor) { fillColorPopover }
     }
 
     /// Fill dialog: Solid / Linear / Radial, the colours, and (for gradients)
     /// the Gradient Library.
     private var fillColorPopover: some View {
-        Deferred { FillOptionsView(vm: vm) }
+        Deferred {
+            FillOptionsView(vm: vm, width: isRegular ? DialogMetrics.width : DialogMetrics.phoneWidth) { showFillColor = false }
+        }
     }
 
     /// Finger drawing on/off, visible in the bar (not buried in the overflow
@@ -1068,7 +1235,14 @@ struct EditorView: View {
     }
 
     private func toolButton(_ mode: ToolMode) -> some View {
-        Button { vm.toolMode = mode } label: {
+        Button {
+            if mode == .lasso, vm.toolMode == .lasso, isRegular {
+                // iPad: tapping the active Select tool shows or hides its dialog.
+                showSelectionPanel = inspector != nil || !showSelectionPanel
+                dismissCanvasPanel()
+            }
+            vm.toolMode = mode
+        } label: {
             Image(systemName: mode.systemImage)
                 .foregroundStyle(vm.toolMode == mode ? Theme.onEmber : Theme.ink)
                 .frame(minWidth: 44, minHeight: 44)
@@ -1078,51 +1252,79 @@ struct EditorView: View {
         .accessibilityLabel(mode.title)
     }
 
-    private var adjustmentMenu: some View {
+    private func adjustmentMenu(docked: Bool) -> some View {
         Button {
-            dismissCanvasPanel()
-            pagesPanelCollapsed = true
-            showAdjustments = true
+            toggleDialog($showAdjustments)
         } label: {
-            Image(systemName: "wand.and.stars")
-                .frame(width: 44, height: 44)
-                .foregroundStyle(showAdjustments ? Theme.onEmber : Theme.ink)
-                .background(showAdjustments ? Theme.primary : .clear, in: Circle())
-                .contentShape(Rectangle())
+            dockIcon("wand.and.stars", open: showAdjustments)
         }
         .accessibilityLabel("Adjustments")
         .help("Adjustments")
-        .popover(isPresented: $showAdjustments, arrowEdge: .top) {
-            AdjustmentsPanel(vm: vm, isPopover: isRegular)
-        }
+        .popover(isPresented: docked ? .constant(false) : $showAdjustments, arrowEdge: .top) { adjustmentsDialog }
     }
 
     /// Occasional actions grouped into an overflow menu to keep the bar uncluttered.
-    private var overflowMenu: some View {
+    private func overflowMenu(docked: Bool) -> some View {
         Button {
-            dismissCanvasPanel()
-            pagesPanelCollapsed = true
-            showActions = true
+            toggleDialog($showActions)
         } label: {
-            Image(systemName: "wrench.adjustable.fill")
-                .frame(width: 44, height: 44)
-                .foregroundStyle(showActions ? Theme.onEmber : Theme.ink)
-                .background(showActions ? Theme.primary : .clear, in: Circle())
-                .contentShape(Rectangle())
+            dockIcon("wrench.adjustable.fill", open: showActions)
         }
         .help("Actions")
         .accessibilityLabel("Actions")
         .accessibilityIdentifier("More options")
-        .popover(isPresented: $showActions, arrowEdge: .top) {
-            ActionsPalette(isPopover: isRegular) { section in
-                actionRows(section)
-            }
-            .onDisappear {
-                let run = afterActions
-                afterActions = nil
-                run?()
-            }
+        .popover(isPresented: docked ? .constant(false) : $showActions, arrowEdge: .top) { actionsDialog }
+    }
+
+    private var adjustmentsDialog: some View {
+        AdjustmentsPanel(vm: vm, isPopover: isRegular) { showAdjustments = false }
+    }
+
+    private var actionsDialog: some View {
+        ActionsPalette(isPopover: isRegular, close: { showActions = false }) { section in
+            actionRows(section)
         }
+        .onDisappear {
+            let run = afterActions
+            afterActions = nil
+            run?()
+        }
+    }
+
+    /// Dialogs opened from the side panels (landscape iPad). They are docked in
+    /// the workspace, not system popovers: a popover beside a screen-edge panel
+    /// covers the panel or runs off the screen.
+    @ViewBuilder private var leftDialog: some View {
+        Group {
+            if showActions { Deferred { actionsDialog.dialogCard() } }
+            else if showAdjustments { Deferred { adjustmentsDialog.dialogCard() } }
+            else if showShare { Deferred { shareDialog.dialogCard() } }
+            else if showPages { Deferred { pagesDialog.dialogCard() } }
+            else if showWidth { Deferred { sizeDialog.dialogCard() } }
+        }
+        .transition(.move(edge: .leading).combined(with: .opacity))
+    }
+
+    @ViewBuilder private var rightDialog: some View {
+        Group {
+            if showFillColor { fillColorPopover.dialogCard() }
+            else if showSmudgeOptions { Deferred { sizeDialog.dialogCard() } }
+            else if showTransform { Deferred { transformDialog.dialogCard() } }
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+
+    private var dialogOpen: Bool {
+        showActions || showAdjustments || showFillColor || showSmudgeOptions
+            || showShare || showPages || showTransform || showWidth
+    }
+
+    /// Open one dialog and close every other panel; tapping its button again closes it.
+    private func toggleDialog(_ dialog: Binding<Bool>) {
+        let open = !dialog.wrappedValue
+        pagesPanelCollapsed = true
+        dismissCanvasPanel()
+        withAnimation(.easeOut(duration: 0.18)) { dialog.wrappedValue = open }
     }
 
     // Wait for the popover to dismiss before presenting a picker or sheet.
@@ -1138,9 +1340,9 @@ struct EditorView: View {
             ActionGroup {
                 ActionRow("QuickMenu", "square.grid.2x2") { performAction { showQuickMenu = true } }
                 Divider()
-                ActionRow("Customise tools", "slider.horizontal.3") { performAction { showShortcutSettings = true } }
+                ActionRow("Customise Tools", "slider.horizontal.3") { performAction { showShortcutSettings = true } }
                 Divider()
-                ActionRow("Full screen", "arrow.up.left.and.arrow.down.right") { performAction { canvasOnly = true } }
+                ActionRow("Full Screen", "arrow.up.left.and.arrow.down.right") { performAction { canvasOnly = true } }
             }
             canvasActions
         case .share:
@@ -1241,9 +1443,9 @@ struct EditorView: View {
                     performAction { canvasHandle.resetZoom() }
                 }
                 Divider()
-                guidesMenuContent.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                guidesMenuContent
                 Divider()
-                orientationMenuContent.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                orientationMenuContent
                 Divider()
                 ActionRow("Floating Reference", "rectangle.on.rectangle") {
                     performAction { photoTarget = .floating; showPhotoPicker = true }
@@ -1259,7 +1461,8 @@ struct EditorView: View {
                 }
                 Divider()
                 Text("\(Int(vm.document.canvasWidth)) × \(Int(vm.document.canvasHeight)) px   ·   \(vm.document.layers.count) layers")
-                    .font(.subheadline).foregroundStyle(Theme.mutedInk).padding(.vertical, 12)
+                    .foregroundStyle(Theme.mutedInk)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             }
         }
     }
@@ -1291,96 +1494,103 @@ struct EditorView: View {
 
     @ViewBuilder private func exportRows(_ formats: [ShareFormat]) -> some View {
         ForEach(formats) { format in
-            ActionRow(format.title, format.systemImage) {
-                performAction {
-                    vm.commitPendingShape()
-                    vm.commitSelection()
-                    vm.save()
-                    actionShare = ShareJob(document: vm.document, format: format, destination: .sheet)
-                }
-            }
+            ActionRow(format.title, format.systemImage) { performAction { share(format) } }
             Divider()
         }
     }
 
-    private var widthPopover: some View {
-        ViewThatFits(in: .vertical) {
-            sizeControls.fixedSize(horizontal: false, vertical: true)
-            ScrollView { sizeControls }.frame(width: 280, height: 300)
-        }
+    private func share(_ format: ShareFormat, to destination: ShareDestination = .sheet) {
+        vm.commitPendingShape()
+        vm.commitSelection()
+        vm.save()
+        actionShare = ShareJob(document: vm.document, format: format, destination: destination)
     }
 
-    private var sizeControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if vm.toolMode == .smudge {
-                Text("Smudge Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
-                Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
-                    .accessibilityLabel("Smudge size")
-                Text("Strength: \(Int((vm.smudgeSettings.strength * 100).rounded()))%").font(.subheadline)
-                Slider(value: $vm.smudgeSettings.strength, in: SmudgeSettings.strengthRange)
-                    .accessibilityLabel("Smudge strength")
-                Toggle("Use \(vm.brush.title) texture", isOn: $vm.smudgeSettings.useBrushTip)
-                Toggle("Wet Paint", isOn: $vm.smudgeSettings.wetPaint)
-                if vm.smudgeSettings.wetPaint {
-                    Text("Dilution: \(Int((vm.smudgeSettings.dilution * 100).rounded()))%")
-                    Slider(value: $vm.smudgeSettings.dilution, in: 0...1)
-                        .accessibilityLabel("Dilution")
-                    Text("Colour pickup: \(Int((vm.smudgeSettings.paintPickup * 100).rounded()))%")
-                    Slider(value: $vm.smudgeSettings.paintPickup, in: 0...1)
-                        .accessibilityLabel("Colour pickup")
-                    Text("Dilution reduces the starting colour. Pickup adds colour from the layer as you drag.")
-                        .font(.caption).foregroundStyle(Theme.mutedInk)
-                } else {
-                    Text("High strength pulls paint further. Choose a brush before smudging to change the texture.")
-                        .font(.caption).foregroundStyle(Theme.mutedInk)
-                }
-            } else if vm.toolMode == .erase {
-                Text("Eraser Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
-                HStack(spacing: 12) {
-                    Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
-                    Circle()
-                        .stroke(Theme.ink.opacity(0.7), lineWidth: 1.5)
-                        .background(Circle().fill(Theme.ink.opacity(0.08)))
-                        .frame(width: min(vm.eraseWidth * 0.4, 36) + 6,
-                               height: min(vm.eraseWidth * 0.4, 36) + 6)
-                        .frame(width: 44, height: 44)
-                }
+    /// Same choices as `ShareMenuButton`, which the top bar still uses.
+    private var shareDialog: some View {
+        SideDialog(title: "Share", close: closeDialogs) {
+            DialogSection("Social")
+            ActionGroup {
+                ActionRow("Post Image to Instagram", "camera") { pick { share(.png, to: .instagram) } }
                 Divider()
-                Button(role: .destructive) {
-                    showWidth = false
-                    requestClearPage()
-                } label: {
-                    Label("Clear Current Page", systemImage: "eraser")
-                }
-                Button(role: .destructive) {
-                    showWidth = false
-                    confirm = .clearAll
-                } label: {
-                    Label("Clear All Pages", systemImage: "eraser.line.dashed")
-                }
-            } else {
-                Text("Brush Size: \(Int(vm.toolSizePercent))%").font(.subheadline)
-                Slider(value: $vm.toolSizePercent, in: 1...100, step: 1)
-                    .accessibilityLabel("Brush size")
+                ActionRow("Post Time-lapse to Instagram", "play.rectangle") { pick { share(.timelapse30, to: .instagram) } }
             }
-            Toggle("Brush cursor on hover", isOn: $showBrushCursor)
-            Divider()
-            Button {
-                showWidth = false
-                vm.armEyedropper()
-            } label: {
-                Label("Eyedropper", systemImage: "eyedropper")
+            DialogSection("Image")
+            ActionGroup {
+                ForEach([ShareFormat.png, .jpeg, .pdf]) { f in
+                    ActionRow(f.title, f.systemImage) { pick { share(f) } }
+                    Divider()
+                }
+                ActionRow("Contact Sheet", "rectangle.grid.3x1") {
+                    pick { vm.commitPendingShape(); vm.commitSelection(); showContactSheet = true }
+                }
             }
-            .accessibilityLabel("Eyedropper")
+            DialogSection("Video")
+            ActionGroup {
+                ActionRow(ShareFormat.timelapse30.title, ShareFormat.timelapse30.systemImage) { pick { share(.timelapse30) } }
+                Divider()
+                ActionRow(ShareFormat.timelapseFull.title, ShareFormat.timelapseFull.systemImage) { pick { share(.timelapseFull) } }
+            }
         }
-        .padding().frame(width: 280)
+    }
+
+    /// Size options for the active tool (the left panel's % button), and the
+    /// Smudge tool's own dialog.
+    private var sizeDialog: some View {
+        let smudging = vm.toolMode == .smudge, erasing = vm.toolMode == .erase
+        let percent = "\(Int(vm.toolSizePercent.rounded()))%"
+        return SideDialog(title: smudging ? "Smudge" : erasing ? "Eraser" : "Brush Size",
+                          width: isRegular ? DialogMetrics.width : DialogMetrics.phoneWidth,
+                          close: { showWidth = false; showSmudgeOptions = false }) {
+            ActionGroup {
+                DialogSlider(title: "Size", valueText: percent, value: $vm.toolSizePercent, range: 1...100, step: 1,
+                             label: smudging ? "Smudge size" : erasing ? "Eraser size percent" : "Brush size")
+                if smudging {
+                    Divider()
+                    DialogSlider(title: "Strength", valueText: "\(Int((vm.smudgeSettings.strength * 100).rounded()))%",
+                                 value: $vm.smudgeSettings.strength, range: SmudgeSettings.strengthRange, label: "Smudge strength")
+                }
+            }
+            if smudging { smudgeOptions }
+            ActionGroup {
+                Toggle("Brush Cursor on Hover", isOn: $showBrushCursor).frame(minHeight: 48)
+                Divider()
+                ActionRow("Eyedropper", "eyedropper") { pick { vm.armEyedropper() } }
+            }
+            if erasing {
+                ActionGroup {
+                    ActionRow("Clear Current Page", "eraser", role: .destructive) { pick { requestClearPage() } }
+                    Divider()
+                    ActionRow("Clear All Pages", "eraser.line.dashed", role: .destructive) { pick { confirm = .clearAll } }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var smudgeOptions: some View {
+        ActionGroup {
+            Toggle("Use \(vm.brush.title) texture", isOn: $vm.smudgeSettings.useBrushTip).frame(minHeight: 48)
+            Divider()
+            Toggle("Wet Paint", isOn: $vm.smudgeSettings.wetPaint).frame(minHeight: 48)
+            if vm.smudgeSettings.wetPaint {
+                Divider()
+                DialogSlider(title: "Dilution", valueText: "\(Int((vm.smudgeSettings.dilution * 100).rounded()))%",
+                             value: $vm.smudgeSettings.dilution, range: 0...1)
+                Divider()
+                DialogSlider(title: "Colour Pickup", valueText: "\(Int((vm.smudgeSettings.paintPickup * 100).rounded()))%",
+                             value: $vm.smudgeSettings.paintPickup, range: 0...1, label: "Colour pickup")
+            }
+        }
+        DialogHint(vm.smudgeSettings.wetPaint
+                   ? "Dilution reduces the starting colour. Pickup adds colour from the layer as you drag."
+                   : "High strength pulls paint further. Choose a brush before smudging to change the texture.")
     }
 
     /// Rulers, symmetry guides, page templates and filter effects — embedded in
     /// the overflow menu so the top bar stays uncluttered.
     @ViewBuilder
     private var guidesMenuContent: some View {
-        Menu("Guides & Effects") {
+        Menu {
             Button {
                 vm.isRulerActive.toggle()
             } label: {
@@ -1429,7 +1639,10 @@ struct EditorView: View {
                     Button { vm.applyFilter(f) } label: { Text(f.title) }
                 }
             }
+        } label: {
+            ActionRowLabel("Guides & Effects", "square.grid.3x3", trailing: "chevron.up.chevron.down")
         }
+        .accessibilityLabel("Guides & Effects")
     }
 
     private func effectButton(_ effect: SketchFilter) -> some View {
@@ -1443,7 +1656,7 @@ struct EditorView: View {
     /// Auto / Portrait / Landscape orientation lock.
     @ViewBuilder
     private var orientationMenuContent: some View {
-        Menu("Orientation") {
+        Menu {
             Button { orientation.unlock() } label: {
                 Label("Auto", systemImage: !orientation.isLocked ? "checkmark" : "rotate.right")
             }
@@ -1453,7 +1666,10 @@ struct EditorView: View {
             Button { orientation.lock(to: .landscape) } label: {
                 Label("Landscape", systemImage: orientation.isLandscapeLocked ? "checkmark" : "rectangle")
             }
+        } label: {
+            ActionRowLabel("Orientation", "rectangle.landscape.rotate", trailing: "chevron.up.chevron.down")
         }
+        .accessibilityLabel("Orientation")
     }
 
     // MARK: - Canvas
@@ -1603,7 +1819,7 @@ struct EditorView: View {
                 if isRegular && inspector == .brush {
                     BrushDismissSurface(onContact: dismissCanvasPanel)
                         .accessibilityHidden(true)
-                } else if isRegular && (inspector != nil || showShortcuts) && vm.toolMode != .shape {
+                } else if isRegular && (inspector != nil || showShortcuts || dialogOpen) && (vm.toolMode != .shape || dialogOpen) {
                     Color.clear.contentShape(Rectangle())
                         .onTapGesture { dismissCanvasPanel() }
                         .accessibilityHidden(true)

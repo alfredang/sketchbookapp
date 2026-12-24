@@ -15,7 +15,6 @@ struct PagesSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
             ScrollView {
                 // Identity by page id (NOT index): with index identity, a
                 // reorder/delete makes SwiftUI reuse rows for different pages,
@@ -28,35 +27,22 @@ struct PagesSidebar: View {
                 .padding(12)
             }
         }
-        .frame(width: 168)
+        .frame(width: DialogMetrics.compactWidth)
         .background(Theme.background)
         .confirmDeletion($deletion)
-        .overlay(Divider(), alignment: .trailing)
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Button(action: onCollapse) {
-                Image(systemName: "chevron.left")
-                    .font(.headline)
-                    .frame(width: 36, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .help("Hide pages")
-            .accessibilityLabel("Hide pages")
-            Text("Pages").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-            Spacer()
+        DialogHeader(title: "Pages", closeLabel: "Hide pages", close: onCollapse) {
             Button { vm.addPageAfter() } label: {
-                Image(systemName: "plus")
-                    .font(.headline)
-                    .frame(width: 36, height: 40)
-                    .contentShape(Rectangle())
+                Image(systemName: "plus.circle.fill").font(.title2)
+                    .foregroundStyle(Theme.emberInk)
+                    .frame(width: 40, height: 44).contentShape(Rectangle())
             }
             .help("Add page")
             .accessibilityLabel("Add page")
         }
-        .padding(.horizontal, 8)
-        .background(Theme.surface)
+        .padding(.top, 10).padding(.trailing, 6)
     }
 
     private func pageCell(_ index: Int) -> some View {

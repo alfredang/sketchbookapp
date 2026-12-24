@@ -16,7 +16,7 @@ enum SidePanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .brush: return "Brushes"
         case .shapes: return "Shapes"
-        case .color: return "Color"
+        case .color: return "Colour"
         case .layers: return "Layers"
         }
     }
@@ -30,23 +30,17 @@ struct EditorSidePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Label(tab.title, systemImage: tab.systemImage).font(.headline)
-                Spacer()
-                Button(action: onCollapse) {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Close \(tab.title)")
+            // Layers puts its own buttons in the header.
+            if tab != .layers {
+                DialogHeader(title: tab.title, close: onCollapse)
+                    .padding(.horizontal, DialogMetrics.inset).padding(.top, 10).padding(.bottom, 6)
             }
-            .padding(.leading, 16)
-            Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: tab == .brush ? 444 : 340)
-        .frame(maxHeight: 740)
-        .background(Theme.background)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .dialogText()
+        .frame(width: tab == .brush ? DialogMetrics.libraryWidth : DialogMetrics.width)
+        .frame(maxHeight: DialogMetrics.maxHeight)
+        .dialogCard()
     }
 
     @ViewBuilder
@@ -59,7 +53,7 @@ struct EditorSidePanel: View {
         case .color:
             ColorPanel(vm: vm)
         case .layers:
-            LayersPanel(vm: vm, embedded: true)
+            LayersPanel(vm: vm, onClose: onCollapse)
         }
     }
 }

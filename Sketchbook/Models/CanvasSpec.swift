@@ -172,13 +172,10 @@ enum CanvasWorkspace {
         CGSize(width: window.width - 2 * gutter, height: window.height - barHeight)
     }
 
-    // Preserve the entire page. A side toolbar only helps if height limits fit.
-    static func usesSideTools(in window: CGSize, page: CGSize) -> Bool {
-        guard window.width > window.height, window.height >= 680, page.height > 0 else { return false }
-        let space = landscapePage(in: window)
-        let aspect = page.width / page.height
-        let gain = min(space.width, window.height * aspect) - space.height * aspect
-        return gain > 4
+    /// Landscape windows keep every tool in the side panels, whatever the page:
+    /// the gutters are reserved either way, so the page is never smaller for it.
+    static func usesSideTools(in window: CGSize) -> Bool {
+        window.width > window.height && window.height >= 680
     }
 
     static func preset(screen: CGSize, scale: CGFloat) -> CanvasSpec {

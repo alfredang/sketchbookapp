@@ -250,7 +250,7 @@ struct ColorPanel: View {
                     if mode != .disc { recentRow }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
+                .padding(.horizontal, DialogMetrics.inset).padding(.bottom, 14)
             }
             .id(mode)
             Divider()
@@ -306,7 +306,7 @@ struct ColorPanel: View {
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.ink.opacity(0.15)))
             Text(hsba.uiColor.hexString)
-                .font(.subheadline.monospaced())
+                .font(.body.monospaced())
                 .foregroundStyle(Theme.ink)
                 .accessibilityIdentifier("currentColorHex")
             Spacer(minLength: 0)
@@ -338,7 +338,7 @@ struct ColorPanel: View {
                 Button { modeRaw = m.rawValue } label: {
                     VStack(spacing: 2) {
                         Image(systemName: m.systemImage).font(.body)
-                        Text(m.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(m.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(mode == m ? Theme.onEmber : Theme.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -356,12 +356,8 @@ struct ColorPanel: View {
 
     private var discHeader: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Colours").font(.headline)
-                Text(hsba.uiColor.hexString).font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("currentColorHex")
-            }
+            Text(hsba.uiColor.hexString).font(.body.monospaced())
+                .accessibilityIdentifier("currentColorHex")
             Spacer()
             eyedropperButton
             Button {
@@ -386,7 +382,7 @@ struct ColorPanel: View {
     private var discHistory: some View {
         VStack(spacing: 4) {
             HStack {
-                Text("History").font(.subheadline.weight(.semibold))
+                Text("History").font(.body.weight(.semibold))
                 Spacer()
                 Button("Clear") {
                     deletion = DeletionPrompt("Clear colour history?", message: "Your saved palettes will stay available.", button: "Clear") {
@@ -438,7 +434,7 @@ struct ColorPanel: View {
                     Image(systemName: "chevron.down").font(.caption)
                     Spacer()
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                .font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                 .frame(minHeight: 32).contentShape(Rectangle())
             }
             .accessibilityLabel("Active palette")
@@ -604,7 +600,7 @@ struct ColorPanel: View {
                 }
             } label: {
                 HStack {
-                    Text(harmony.title).font(.subheadline.weight(.semibold))
+                    Text(harmony.title).font(.body.weight(.semibold))
                     Image(systemName: "chevron.down").font(.caption)
                 }
                 .foregroundStyle(Theme.emberInk)
@@ -685,7 +681,7 @@ struct ColorPanel: View {
             valueRow("B", Binding(get: { Double(bb) * 255 }, set: { setRGB(r: Double(rr), g: Double(gg), b: $0 / 255) }), 0...255, "", id: "Blue")
             Divider()
             HStack {
-                Text("Hex").font(.subheadline.weight(.semibold)).frame(width: 40, alignment: .leading)
+                Text("Hex").font(.body.weight(.semibold)).frame(width: 40, alignment: .leading)
                 TextField("#RRGGBB", text: $hexText)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
@@ -713,7 +709,7 @@ struct ColorPanel: View {
     private func valueRow(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>,
                           _ unit: String, id: String? = nil) -> some View {
         HStack(spacing: 10) {
-            Text(name).font(.subheadline.weight(.semibold)).frame(width: 18)
+            Text(name).font(.body.weight(.semibold)).frame(width: 18)
             Slider(value: value, in: range)
                 .accessibilityLabel(id ?? name)
             ExactValue(title: id ?? name, value: value, range: range, suffix: unit)
@@ -747,7 +743,7 @@ struct ColorPanel: View {
                 Spacer()
                 Button {
                     store.newPalette(with: hsba.uiColor.hexString, profile: profile)
-                } label: { Label("New Palette", systemImage: "plus") .font(.subheadline) }
+                } label: { Label("New Palette", systemImage: "plus") .font(.body) }
                 .accessibilityLabel("New palette")
             }
             Picker("Palette layout", selection: $tenColumns) {
@@ -765,7 +761,7 @@ struct ColorPanel: View {
                 }
                 if paletteBusy { ProgressView().controlSize(.small) }
             }
-            .font(.subheadline)
+            .font(.body)
             .disabled(paletteBusy)
             Button {
                 guard let palette = ColorPalette.fromHexList(UIPasteboard.general.string ?? "") else {
@@ -883,7 +879,7 @@ struct ColorPanel: View {
     private func paletteView(_ palette: ColorPalette, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(palette.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                Text(palette.name).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
                 Spacer()
                 if editable {
                     Button {

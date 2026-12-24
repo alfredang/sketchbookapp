@@ -69,9 +69,9 @@ final class GradientFillUITests: XCTestCase {
         linear.tap()
         sleep(1)
         shot("gradient-2-dialog")
-        point(app, 0.90, 0.08).tap()
-        sleep(1)
-        if linear.exists { point(app, 0.90, 0.08).tap(); sleep(1) }
+        // Bottom left of the page: clear of the dialog on iPhone and iPad.
+        point(app, 0.30, 0.95).tap()
+        XCTAssertTrue(linear.waitForNonExistence(timeout: 4), "a tap on the page should close the dialog")
 
         // Tap inside the filled shape: dark at the top → light at the bottom.
         point(app, 0.52, 0.45).tap()

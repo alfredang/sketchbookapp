@@ -12,6 +12,33 @@ extension XCTestCase {
         XCTAssertTrue(layers.waitForExistence(timeout: 3), "no Layers control")
         layers.tap()
     }
+
+    /// In the open brush library, show a category and scroll its list until
+    /// the brush can be tapped. Both columns are dragged from the search
+    /// field's position: "the last scroll view" can be the canvas.
+    func showBrush(_ app: XCUIApplication, _ brush: String, category: String?) -> XCUIElement {
+        let search = app.textFields["Search brushes and sets"].firstMatch
+        func scroll(column dx: CGFloat) {
+            let top = search.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 1))
+            top.withOffset(CGVector(dx: 0, dy: 260))
+                .press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 80)))
+        }
+        func find(_ e: XCUIElement, column dx: CGFloat) {
+            var tries = 0
+            while !(e.waitForExistence(timeout: 1) && e.isHittable) && tries < 10 { scroll(column: dx); tries += 1 }
+        }
+        if let category {
+            let row = app.buttons["\(category) brushes"].firstMatch
+            find(row, column: 0.15)
+            XCTAssertTrue(row.exists, "missing category \(category)")
+            row.tap()
+            sleep(1)
+        }
+        let b = app.buttons[brush].firstMatch
+        find(b, column: 0.7)
+        XCTAssertTrue(b.exists, "missing brush \(brush)")
+        return b
+    }
 }
 
 // MARK: - Reading canvas pixels from screenshots

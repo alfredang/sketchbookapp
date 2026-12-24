@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.15]
+- On iPad, Gallery (now a home icon), Actions, Adjustments, Share and Pages are now in the left panel, with the painting tools, Select and Transform on the right.
+- Everything you open from either panel has the same clear design and text size, and appears beside its panel.
+- Choosing Select no longer covers the top of the screen or moves your drawing.
+
 ## [1.14]
 - A new app icon: the squiggle and pencil are back, in the centre of the orange ring.
 - On iPad, the painting tools now sit at the top of the right panel, with simpler icons.

@@ -19,33 +19,17 @@ enum ActionSection: String, CaseIterable {
 
 struct ActionsPalette<Rows: View>: View {
     @State private var section = ActionSection.add
-    @Environment(\.dismiss) private var dismiss
     let isPopover: Bool
+    let close: () -> Void
     @ViewBuilder let rows: (ActionSection) -> Rows
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("Actions").font(.title2.bold())
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill").font(.title2)
-                        .foregroundStyle(Theme.mutedInk).frame(width: 44, height: 44)
-                }.accessibilityLabel("Close Actions")
-            }
-            .padding(.horizontal, 12)
+        VStack(spacing: 10) {
+            DialogHeader(title: "Actions", close: close)
             HStack(spacing: 0) {
                 ForEach(ActionSection.allCases, id: \.self) { item in
                     Button { section = item } label: {
-                        VStack(spacing: 7) {
-                            Image(systemName: item.symbol).font(.title3).frame(height: 22)
-                            Text(item.rawValue).font(.caption.weight(.semibold))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 60)
-                        .foregroundStyle(section == item ? Theme.onEmber : Theme.ink)
-                        .background(section == item ? Theme.primary : .clear, in: RoundedRectangle(cornerRadius: 13))
-                        .contentShape(Rectangle())
+                        DialogTile(title: item.rawValue, symbol: item.symbol, selected: section == item)
                     }
                     .accessibilityLabel(item.rawValue)
                     .accessibilityIdentifier("actions-" + item.rawValue)
@@ -57,20 +41,19 @@ struct ActionsPalette<Rows: View>: View {
                     .padding(.bottom, 12)
             }.id(section)
         }
-        .buttonStyle(.plain)
-        .font(.body)
-        .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 12).padding(.top, 10)
-        .frame(width: isPopover ? 402 : nil, height: isPopover ? 562 : nil)
+        .dialogText()
+        .padding(.horizontal, DialogMetrics.inset).padding(.top, 10)
+        .frame(width: isPopover ? DialogMetrics.width : nil, height: isPopover ? 562 : nil)
         .background(Theme.background.ignoresSafeArea())
     }
 }
 
 struct ActionGroup<Content: View>: View {
+    var inset: CGFloat = 16
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(spacing: 0, content: content)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }
@@ -78,25 +61,52 @@ struct ActionGroup<Content: View>: View {
 struct ActionRow: View {
     let title: String
     let symbol: String
+    let role: ButtonRole?
+    let selected: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
-    init(_ title: String, _ symbol: String, action: @escaping () -> Void) {
+    init(_ title: String, _ symbol: String, role: ButtonRole? = nil, selected: Bool = false,
+         action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
+        self.role = role
+        self.selected = selected
         self.action = action
     }
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).frame(width: 22).foregroundStyle(Theme.mutedInk)
-                Text(title).multilineTextAlignment(.leading)
-                Spacer()
-            }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+        Button(role: role, action: action) {
+            ActionRowLabel(title, symbol, destructive: role == .destructive, trailing: selected ? "checkmark" : nil)
         }
         .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .opacity(enabled ? 1 : 0.55)
+    }
+}
+
+/// The row itself, also used as the label of menus inside a dialog.
+struct ActionRowLabel: View {
+    let title: String
+    let symbol: String
+    let destructive: Bool
+    let trailing: String?
+    init(_ title: String, _ symbol: String, destructive: Bool = false, trailing: String? = nil) {
+        self.title = title
+        self.symbol = symbol
+        self.destructive = destructive
+        self.trailing = trailing
+    }
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol).frame(width: 22).foregroundStyle(destructive ? .red : Theme.mutedInk)
+            Text(title).multilineTextAlignment(.leading).foregroundStyle(destructive ? .red : Theme.ink)
+            Spacer(minLength: 0)
+            if let trailing {
+                Image(systemName: trailing).font(.caption.weight(.semibold)).foregroundStyle(Theme.mutedInk)
+            }
+        }
+        .font(.body)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
     }
 }
 

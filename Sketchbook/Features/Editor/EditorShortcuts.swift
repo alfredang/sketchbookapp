@@ -151,7 +151,7 @@ struct EditorShortcutSettings: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Customise tools")
+            .navigationTitle("Customise Tools")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

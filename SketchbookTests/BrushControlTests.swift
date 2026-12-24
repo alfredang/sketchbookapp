@@ -78,11 +78,10 @@ final class BrushControlTests: XCTestCase {
     func testAirLandscapeFit() {
         let air = CGSize(width: 1180, height: 820)
         let preset = CanvasWorkspace.preset(screen: air, scale: 2).size(landscape: true)
-        XCTAssertFalse(CanvasWorkspace.usesSideTools(in: air, page: preset))
-        XCTAssertTrue(CanvasWorkspace.usesSideTools(in: air, page: SketchDocument.defaultSize))
+        XCTAssertTrue(CanvasWorkspace.usesSideTools(in: air))
+        XCTAssertFalse(CanvasWorkspace.usesSideTools(in: CGSize(width: air.height, height: air.width)))
         for page in [preset, SketchDocument.defaultSize] {
-            let height = CanvasWorkspace.usesSideTools(in: air, page: page) ? air.height : air.height - CanvasWorkspace.barHeight
-            let fit = min((air.width - 2 * CanvasWorkspace.gutter) / page.width, height / page.height)
+            let fit = min((air.width - 2 * CanvasWorkspace.gutter) / page.width, air.height / page.height)
             XCTAssertGreaterThan(page.width * fit / air.width, 1449.0 / 1600)
             XCTAssertGreaterThanOrEqual(page.height * fit, air.height - 45)
         }
